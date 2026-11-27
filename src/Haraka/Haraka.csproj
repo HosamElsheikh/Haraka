@@ -12,6 +12,9 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Haraka.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Azkar text (from islambook.com) and its Quran font, built into the exe. -->
     <EmbeddedResource Include="AzkarText\morning.json" LogicalName="Haraka.AzkarText.morning.json" />
     <EmbeddedResource Include="AzkarText\evening.json" LogicalName="Haraka.AzkarText.evening.json" />

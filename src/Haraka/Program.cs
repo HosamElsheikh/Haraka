@@ -96,12 +96,6 @@ internal static class Program
             BreakForm.RenderPreview(args[1], kind);
             return;
         }
-        // Haraka.exe --selftest <file>  → checks the progression rules and water maths (PASS/FAIL lines).
-        if (args.Length >= 2 && args[0] == "--selftest")
-        {
-            Environment.ExitCode = SelfTest.Run(args[1]);
-            return;
-        }
         // Haraka.exe --make-icon app.ico  → regenerates the exe/taskbar icon from the tray icon drawing.
         if (args.Length >= 2 && args[0] == "--make-icon")
         {

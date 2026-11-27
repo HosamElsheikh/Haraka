@@ -1,0 +1,137 @@
+namespace Haraka.Tests;
+
+/// <summary>The "how did it feel?" rules: slow to go up, quick to come down, one rating per day.</summary>
+public sealed class ProgressionTests : IDisposable
+{
+    DateTime _now = new(2030, 1, 7, 15, 0, 0);
+
+    public ProgressionTests() => Ladders.Clock = () => _now;
+    public void Dispose() => Ladders.Clock = () => DateTime.Now;
+
+    void NextDay() => _now = _now.AddDays(1);
+    static string Cur(Settings s, Ladder l) => Ladders.Current(l, s)!.Value.Ex.Name;
+    static int Dose(Settings s, Ladder l) { Ladders.Current(l, s); return Ladders.State(l, s).Dose; }
+
+    [Fact]
+    public void Squat_ladder_climbs_slowly_and_eases_off_quickly()
+    {
+        var s = new Settings();
+        var squat = Ladders.Get("squat");
+
+        Assert.Equal("Squats", Cur(s, squat));                 // new user starts on Squats
+        Assert.Equal(0, Dose(s, squat));                       // at the first dose (5 slow reps)
+
+        Ladders.Record(squat, s, Feel.Okay); NextDay();
+        Assert.Equal(0, Dose(s, squat));                       // one Okay day: no change yet
+        Ladders.Record(squat, s, Feel.Okay); NextDay();
+        Assert.Equal(1, Dose(s, squat));                       // two Okay days in a row: next dose
+        Ladders.Record(squat, s, Feel.ReallyEasy); NextDay();
+        Assert.Equal(2, Dose(s, squat));                       // Really easy: next dose straight away
+        Ladders.Record(squat, s, Feel.Okay); NextDay();
+        Ladders.Record(squat, s, Feel.Okay); NextDay();
+        Assert.NotEqual("Squats", Cur(s, squat));              // two good days at the top dose: next rung
+        Assert.Equal(0, Dose(s, squat));                       // a new rung starts at the first dose
+
+        Ladders.Record(squat, s, Feel.Hard); NextDay();
+        Assert.Equal("Squats", Cur(s, squat));                 // Hard right after moving up: back down...
+        Assert.Equal(2, Dose(s, squat));                       // ...to the previous rung's top dose
+
+        Ladders.Record(squat, s, Feel.Hard); NextDay();
+        Assert.Equal(2, Dose(s, squat));                       // one Hard day (not just after a move up): hold
+        Ladders.Record(squat, s, Feel.Hard); NextDay();
+        Assert.Equal(1, Dose(s, squat));                       // two Hard days in a row: one dose back
+
+        Ladders.Record(squat, s, Feel.ReallyEasy);
+        Ladders.Record(squat, s, Feel.Hard);
+        NextDay();
+        Assert.Equal(1, Dose(s, squat));                       // Really easy then Hard the same day counts as Hard
+    }
+
+    [Fact]
+    public void Preview_leaves_progress_untouched()
+    {
+        var s = new Settings();
+        var squat = Ladders.Get("squat");
+        Ladders.Record(squat, s, Feel.Okay); NextDay();
+        var before = Ladders.State(squat, s).Clone();
+        Ladders.Preview(squat, s, Feel.ReallyEasy);
+        var after = Ladders.State(squat, s);
+        Assert.Equal((before.Dose, before.Level, before.Day), (after.Dose, after.Level, after.Day));
+    }
+
+    [Fact]
+    public void Equipment_you_lack_is_skipped_and_the_hint_names_it()
+    {
+        var s = new Settings();
+        var antirot = Ladders.Get("antirot");
+        var available = Ladders.Available(antirot, Gear.None);
+        Assert.DoesNotContain(available, a => a.Ex.Name == "Banded Pallof press");
+
+        Ladders.SetLevel(antirot, s, available[^1].Index);
+        Ladders.State(antirot, s).Dose = 2;
+        Assert.Contains("band", Ladders.Preview(antirot, s, Feel.ReallyEasy), StringComparison.OrdinalIgnoreCase);
+
+        s.Gear = Gear.Band;
+        Assert.Contains(Ladders.Available(antirot, s.Gear), a => a.Ex.Name == "Banded Pallof press");
+    }
+
+    [Fact]
+    public void Kegels_need_three_good_days_and_wait_a_week_between_rungs()
+    {
+        var s = new Settings();
+        var pelvic = Ladders.Get("pelvic");
+        string k0 = Cur(s, pelvic);
+        for (int i = 0; i < 2; i++) { Ladders.Record(pelvic, s, Feel.Okay); NextDay(); }
+        Assert.Equal(k0, Cur(s, pelvic));                      // two good days are not enough
+        Ladders.Record(pelvic, s, Feel.Okay); NextDay();
+        string k1 = Cur(s, pelvic);
+        Assert.NotEqual(k0, k1);                               // three good days move up
+        for (int i = 0; i < 3; i++) { Ladders.Record(pelvic, s, Feel.ReallyEasy); NextDay(); }
+        Assert.Equal(k1, Cur(s, pelvic));                      // no second move up within 7 days
+    }
+
+    [Fact]
+    public void Nordic_curls_only_in_the_end_of_day_workout_and_not_two_days_running()
+    {
+        var s = new Settings { Gear = Gear.FootAnchor };
+        var hinge = Ladders.Get("hinge");
+        Ladders.SetLevel(hinge, s, Array.IndexOf(hinge.StepNames, "Nordic curls"));
+
+        var strength = Enumerable.Range(0, 12)
+            .Select(r => Planner.Plan(r, BreakKind.Strength, s).FirstOrDefault(p => p.Ladder?.Id == "hinge"))
+            .First(p => p is not null)!;
+        Assert.False(strength.Ex.Heavy);                       // a strength break swaps them for a lighter hinge...
+        Assert.False(strength.Rate);                           // ...that doesn't move your level
+
+        Assert.Contains(Planner.Plan(0, BreakKind.Finisher, s), p => p.Ladder?.Id == "hinge" && p.Rate && p.Ex.Heavy);
+        NextDay();
+        Assert.All(Planner.Plan(0, BreakKind.Finisher, s).Where(p => p.Ladder?.Id == "hinge"), p => Assert.False(p.Ex.Heavy));
+    }
+
+    [Fact]
+    public void Every_ladder_rung_is_a_real_exercise()
+    {
+        var missing = Ladders.All.SelectMany(l => l.StepNames).Where(n => Ladders.Find(n) is null);
+        Assert.Empty(missing);
+    }
+
+    public static TheoryData<Gear> GearSets => new()
+    {
+        Gear.None,
+        Gear.Band,
+        Gear.PullUpBar | Gear.DipBars | Gear.Band | Gear.AbWheel | Gear.Bench | Gear.FootAnchor | Gear.Table,
+    };
+
+    [Theory]
+    [MemberData(nameof(GearSets))]
+    public void Every_break_plan_has_exercises_and_only_uses_equipment_you_have(Gear gear)
+    {
+        foreach (var kind in Enum.GetValues<BreakKind>())
+            for (int round = 0; round < 8; round++)
+            {
+                var plan = Planner.Plan(round, kind, new Settings { Gear = gear });
+                Assert.True(plan.Count >= 2, $"{kind} round {round}: only {plan.Count} exercises");
+                Assert.All(plan, p => Assert.Equal(Gear.None, p.Ex.Needs & ~gear));
+            }
+    }
+}
