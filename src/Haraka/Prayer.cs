@@ -242,7 +242,7 @@ public static class AthanPlayer
 /// you have reminders paused) the athan plays quietly and only its opening "الله أكبر الله أكبر". A prayer is announced at most once a day, and
 /// only if the app was running when its time came (not for times that already passed before you started the PC).
 /// </summary>
-public sealed class PrayerCoach
+public sealed class PrayerCoach : IFeature
 {
     static readonly Dictionary<Prayer, string> Arabic = new()
     {
@@ -257,7 +257,12 @@ public sealed class PrayerCoach
 
     public event Action? Changed;
 
-    public PrayerCoach(Settings s) => _s = s;
+    readonly Attention _attention;
+
+    public PrayerCoach(Settings s, Attention attention)
+    {
+        _s = s; _attention = attention;
+    }
 
     static string Today => DateTime.Now.ToString("yyyy-MM-dd");
 
@@ -330,8 +335,9 @@ public sealed class PrayerCoach
     string _headsUpDay = "";
 
     /// <summary>Called every second. quiet = in a meeting or reminders paused: a quiet, short athan (first takbir only).</summary>
-    public void Tick(bool quiet)
+    public void Tick(Moment m)
     {
+        bool quiet = m.Quiet;
         if (!_s.AthanEnabled || TodayTimes() is not PrayerDay day) return;
         var now = DateTime.Now;
         if (_headsUpDay != Today) { _headsUpDay = Today; _headsUpDone.Clear(); }
@@ -375,8 +381,8 @@ public sealed class PrayerCoach
             : $"At {at:t}. A good moment to wrap up what you're doing.";
         if (quiet) body += " You're in a meeting: plan your exit.";
         if (!quiet) Sounds.PlayAzkarChime();
-        _headsUp = new InfoToast(InfoToast.Gold, $"{name} in {minutes} minutes  ·  {ArabicName(p, at)}", body, "",
-            new[] { "OK" }, InfoToast.Crescent, autoCloseSeconds: 45);
+        _headsUp = _attention.Track(new InfoToast(InfoToast.Gold, $"{name} in {minutes} minutes  ·  {ArabicName(p, at)}", body, "",
+            new[] { "OK" }, InfoToast.Crescent, autoCloseSeconds: 45), Priority.Urgent);
         _headsUp.FormClosed += (_, _) => _headsUp = null;
         _headsUp.Show();
     }
@@ -402,9 +408,9 @@ public sealed class PrayerCoach
         if (quiet && !test) body += " Quiet and short: you're in a meeting.";
         string note = !hasRecording ? "A bell chime plays until you pick an athan recording (tray menu)." : "";
 
-        _toast = new InfoToast(InfoToast.Gold, $"{name}  ·  {ArabicName(p, at)}", body, note,
+        _toast = _attention.Track(new InfoToast(InfoToast.Gold, $"{name}  ·  {ArabicName(p, at)}", body, note,
             new[] { "Stop athan" }, InfoToast.Crescent, autoCloseSeconds: 60,
-            keepOpen: () => AthanPlayer.IsPlaying);
+            keepOpen: () => AthanPlayer.IsPlaying), Priority.Urgent);
         _toast.FormClosed += (_, _) =>
         {
             _toast = null;
@@ -412,5 +418,121 @@ public sealed class PrayerCoach
             Changed?.Invoke();
         };
         _toast.Show();
+    }
+
+    /// <summary>"iftar in 2 h 13 min" while fasting, and the next prayer ("Dhuhr 11:42 AM").</summary>
+    public string? Status(Moment m)
+    {
+        var parts = new List<string>();
+        if (m.Fasting && TodayTimes() is PrayerDay pd) parts.Add($"iftar in {MenuHelpers.Until(pd.Maghrib)}");
+        if (_s.AthanEnabled && Next() is var (np, at)) parts.Add($"{Name(np, at)} {at:t}");
+        return parts.Count > 0 ? string.Join("  ·  ", parts) : null;
+    }
+
+    /// <summary>The prayer half of tray → "Prayer times and azkar" (the azkar coach adds the rest).</summary>
+    public void AddMenu(MenuBuilder menu)
+    {
+        var root = menu.Submenu("prayer", "Prayer times and azkar", MenuBuilder.Prayer);
+        var next = MenuHelpers.Info();
+        var place = MenuHelpers.Info();
+        var times = Enum.GetValues<Prayer>().Select(_ => MenuHelpers.Info()).ToArray();
+        var sunrise = MenuHelpers.Info();
+
+        var athanOn = new ToolStripMenuItem("Athan at prayer time", null, (_, _) => { _s.AthanEnabled = !_s.AthanEnabled; _s.Save(); Changed?.Invoke(); });
+        var which = new ToolStripMenuItem("Athan for");
+        foreach (var p in Enum.GetValues<Prayer>())
+        {
+            var item = new ToolStripMenuItem(p.ToString()) { Tag = p };
+            item.Click += (_, _) => { _s.AthanPrayers ^= 1 << (int)p; _s.Save(); };
+            which.DropDownItems.Add(item);
+        }
+        which.DropDownOpening += (_, _) =>
+        {
+            foreach (ToolStripMenuItem i in which.DropDownItems) i.Checked = (_s.AthanPrayers & (1 << (int)(Prayer)i.Tag!)) != 0;
+        };
+
+        var method = MenuHelpers.Choice("Calculation method", new[] { PrayerTimes.Auto }.Concat(PrayerTimes.Methods.Select(x => x.Name)),
+            name => name == PrayerTimes.Auto ? "Automatic (by country)" : name,
+            () => PrayerTimes.Methods.Any(x => x.Name == _s.AthanMethod) ? _s.AthanMethod : PrayerTimes.Auto,
+            name => { _s.AthanMethod = name; _s.Save(); Changed?.Invoke(); });
+
+        var file = new ToolStripMenuItem("Choose athan recording…", null, (_, _) =>
+        {
+            using var dlg = new OpenFileDialog
+            {
+                Title = "Choose your athan recording",
+                Filter = "Audio files|*.mp3;*.wav;*.wma;*.m4a|All files|*.*",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
+            };
+            if (dlg.ShowDialog() != DialogResult.OK) return;
+            _s.AthanFile = dlg.FileName;
+            _s.Save();
+            Test();
+        });
+        var chime = new ToolStripMenuItem("Use the built-in chime instead", null, (_, _) => { _s.AthanFile = ""; _s.Save(); });
+        var test = new ToolStripMenuItem("Test the athan now", null, (_, _) => Test());
+
+        // In a meeting: quiet, and only the opening "الله أكبر الله أكبر" (the first few seconds of the recording).
+        var inMeeting = new ToolStripMenuItem("Athan in meetings");
+        var lengths = new[] { 8, 10, 12, 15, 18, 22, 26 }.Select(sec =>
+        {
+            var i = new ToolStripMenuItem($"First {sec} seconds") { Tag = sec };
+            i.Click += (_, _) => { _s.AthanMeetingSeconds = sec; _s.Save(); Test(meeting: true); };
+            return i;
+        }).ToArray();
+        var volumes = new[] { 10, 15, 25, 35, 50 }.Select(pct =>
+        {
+            var i = new ToolStripMenuItem($"Volume {pct}%") { Tag = pct };
+            i.Click += (_, _) => { _s.AthanMeetingVolume = pct; _s.Save(); Test(meeting: true); };
+            return i;
+        }).ToArray();
+        inMeeting.DropDownItems.Add(MenuHelpers.Info("Plays the first الله أكبر الله أكبر, quietly"));
+        inMeeting.DropDownItems.Add(new ToolStripSeparator());
+        inMeeting.DropDownItems.AddRange(lengths);
+        inMeeting.DropDownItems.Add(new ToolStripSeparator());
+        inMeeting.DropDownItems.AddRange(volumes);
+        inMeeting.DropDownItems.Add(new ToolStripSeparator());
+        inMeeting.DropDownItems.Add(new ToolStripMenuItem("Test the meeting athan now", null, (_, _) => Test(meeting: true)));
+        inMeeting.DropDownOpening += (_, _) =>
+        {
+            foreach (var i in lengths) i.Checked = (int)i.Tag! == _s.AthanMeetingSeconds;
+            foreach (var i in volumes) i.Checked = (int)i.Tag! == _s.AthanMeetingVolume;
+        };
+
+        // Heads-up before prayers, and before Jumu'ah on Fridays.
+        var headsUp = new ToolStripMenuItem("Heads-up before prayers");
+        var before = new[] { 0, 5, 10, 15, 20 }.Select(min =>
+        {
+            var i = new ToolStripMenuItem(min == 0 ? "Off" : $"{min} minutes before") { Tag = min };
+            i.Click += (_, _) => { _s.PrayerHeadsUpMinutes = min; _s.Save(); };
+            return i;
+        }).ToArray();
+        var friday = MenuHelpers.Choice("Before Jumu'ah (Fridays)", new[] { 0, 20, 30, 45, 60 },
+            min => min == 0 ? "Same as other prayers" : $"{min} minutes before",
+            () => _s.JumuahHeadsUpMinutes, min => { _s.JumuahHeadsUpMinutes = min; _s.Save(); });
+        headsUp.DropDownItems.AddRange(before);
+        headsUp.DropDownItems.Add(new ToolStripSeparator());
+        headsUp.DropDownItems.Add(friday);
+        headsUp.DropDownOpening += (_, _) => { foreach (var i in before) i.Checked = (int)i.Tag! == _s.PrayerHeadsUpMinutes; };
+
+        root.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            next, place, new ToolStripSeparator(),
+            times[0], sunrise, times[1], times[2], times[3], times[4], new ToolStripSeparator(),
+            athanOn, which, method, file, chime, test, inMeeting, headsUp, new ToolStripSeparator(),
+        });
+        root.DropDownOpening += (_, _) =>
+        {
+            var day = TodayTimes();
+            var n = Next();
+            next.Text = day is null ? "Waiting for your location…" :
+                        n is var (np, at) ? $"Next: {np} at {at:t}" : "All of today's prayers have passed";
+            place.Text = $"{PlaceName} · {Method.Name}";
+            foreach (var p in Enum.GetValues<Prayer>()) times[(int)p].Text = day is null ? p.ToString() : $"{p,-8} {day[p]:t}";
+            sunrise.Text = day is null ? "Sunrise" : $"Sunrise  {day.Sunrise:t}";
+            athanOn.Checked = _s.AthanEnabled;
+            chime.Enabled = _s.AthanFile.Length > 0;
+            file.Text = AthanPlayer.FindFile(_s) is string f ? $"Athan recording: {Path.GetFileName(f)} (change…)" : "Choose athan recording…";
+        };
     }
 }

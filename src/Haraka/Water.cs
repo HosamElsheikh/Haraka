@@ -63,9 +63,12 @@ public static class Hydration
 /// end-of-day workout and, on hot days, one before you head home. Waits while a break window is open or you're
 /// away, never piles up missed amounts, and refreshes the weather about once an hour.
 /// </summary>
-public sealed class WaterCoach
+public sealed class WaterCoach : IFeature
 {
     readonly Settings _s;
+    readonly Attention _attention;
+    readonly Action<string, string> _notify;
+    bool _quiet;   // in a meeting: the card appears without its sound
     readonly List<(DateTime At, int Ml)> _log = new();   // today's drinks (for the 500 ml-per-hour cap)
     WaterToast? _toast;
     DateTime? _next;                     // next regular reminder (null = not planned yet today)
@@ -80,13 +83,10 @@ public sealed class WaterCoach
     public string LocationNote { get; private set; } = "locating…";
     public event Action? Changed;
 
-    /// <summary>Set by the tray app: true while you're in a meeting, when the card appears without its sound.</summary>
-    public Func<bool>? Quiet { get; set; }
-
-    /// <summary>Set by the tray app: false on days off, while fasting in Ramadan and after "Done for today" (no cards then).</summary>
-    public Func<bool>? Active { get; set; }
-
-    public WaterCoach(Settings s) => _s = s;
+    public WaterCoach(Settings s, Attention attention, Action<string, string> notify)
+    {
+        _s = s; _attention = attention; _notify = notify;
+    }
 
     static string Today => DateTime.Now.ToString("yyyy-MM-dd");
     double WorkHours => Math.Max(1, (_s.WorkEndMinutes - _s.WorkStartMinutes) / 60.0);
@@ -118,17 +118,23 @@ public sealed class WaterCoach
 
     int DrunkLastHour(DateTime now) => _log.Where(d => now - d.At < TimeSpan.FromHours(1)).Sum(d => d.Ml);
 
-    /// <summary>Called every second by the tray app. busy = a break window is open or reminders are paused.</summary>
-    public void Tick(bool busy, TimeSpan idle)
+    /// <summary>
+    /// Called every second. No cards on days off, while fasting in Ramadan, after "Done for today", while a break window
+    /// is open or reminders are paused; in a meeting the card still comes, without its sound.
+    /// </summary>
+    public void Tick(Moment m)
     {
-        var now = DateTime.Now;
+        var now = m.Now;
+        var idle = m.Idle;
+        _quiet = m.Meeting;
         RollDay();
 
         if ((Weather is null || now - Weather.FetchedAt > TimeSpan.FromMinutes(60)) &&
             now - _lastFetchAttempt > TimeSpan.FromMinutes(Weather is null ? 5 : 30) && !_fetching)
             _ = RefreshWeatherAsync();
 
-        if (!_s.WaterEnabled || _toast is not null || busy || Active?.Invoke() == false) return;
+        bool active = m.Workday && !m.DayClosed && !m.Fasting;
+        if (!_s.WaterEnabled || _toast is not null || !active || !_attention.May(Priority.Nudge, m, meetingCard: true)) return;
         if (idle > TimeSpan.FromMinutes(2)) return;            // you're away; remind when you're back
         int nowMin = now.Hour * 60 + now.Minute;
 
@@ -212,8 +218,8 @@ public sealed class WaterCoach
             ? "Weather unavailable: using the standard goal"
             : $"{Math.Round(Weather.FeelsLikeC)}° feels-like, {Math.Round(Weather.HumidityPct)}% humidity · {Weather.Place.Split(',')[0]}";
 
-        _toast = new WaterToast("Water time", body, progress, weather,
-            Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target));
+        _toast = _attention.Track(new WaterToast("Water time", body, progress, weather,
+            Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target)), Priority.Nudge);
         _toast.FormClosed += (_, _) =>
         {
             var answer = _toast!.Answer;
@@ -234,7 +240,7 @@ public sealed class WaterCoach
             }
             Changed?.Invoke();
         };
-        if (_s.WaterSound && Quiet?.Invoke() != true) Sounds.PlayWater();
+        if (_s.WaterSound && !_quiet) Sounds.PlayWater();
         _toast.Show();
     }
 
@@ -278,6 +284,51 @@ public sealed class WaterCoach
     }
 
     public void Close() => _toast?.Close();
+
+    public string? Status(Moment m) => _s.WaterEnabled && !m.Fasting ? $"water {MlToday}/{TargetMl} ml" : null;
+
+    public void AddMenu(MenuBuilder menu)
+    {
+        var root = menu.Submenu("water", "Water reminders", MenuBuilder.Water);
+        var info = MenuHelpers.Info();
+        var weather = MenuHelpers.Info();
+        var drank = new ToolStripMenuItem($"I drank a glass ({Hydration.GlassMl} ml)", null, (_, _) => Log(Hydration.GlassMl));
+        var drankHalf = new ToolStripMenuItem("I drank half a glass (125 ml)", null, (_, _) => Log(125));
+        var now = new ToolStripMenuItem("Show a water reminder now", null, (_, _) => ShowNow());
+        var goal = MenuHelpers.Choice("Daily goal during work", new[] { 0, 1000, 1500, 2000 },
+            ml => ml == 0 ? "Automatic (from the weather)" : $"{ml / 1000.0:0.0} L",
+            () => _s.WaterGoalMlOverride, ml => { _s.WaterGoalMlOverride = ml; _s.Save(); Changed?.Invoke(); });
+        var on = new ToolStripMenuItem("Reminders on", null, (_, _) => { _s.WaterEnabled = !_s.WaterEnabled; _s.Save(); Changed?.Invoke(); });
+        var sound = new ToolStripMenuItem("Water sound", null, (_, _) =>
+        {
+            _s.WaterSound = !_s.WaterSound;
+            _s.Save();
+            if (_s.WaterSound) Sounds.PlayWater();   // preview
+        });
+        var city = new ToolStripMenuItem("Set my city…", null, async (_, _) =>
+        {
+            using var dlg = new CityPrompt(_s.WaterCity);
+            if (dlg.ShowDialog() != DialogResult.OK) return;
+            _s.WaterCity = dlg.City;
+            _s.Save();
+            await RefreshWeatherAsync();
+            _notify("Water reminders", "Weather location: " + LocationNote);
+        });
+        root.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            info, weather, new ToolStripSeparator(), drank, drankHalf, now, new ToolStripSeparator(), on, sound, goal, city,
+            new ToolStripSeparator(), MenuHelpers.Info(WeatherService.Credits),
+        });
+        root.DropDownOpening += (_, _) =>
+        {
+            info.Text = $"Today: {MlToday} of {TargetMl} ml during work" + (_s.WaterGoalMlOverride > 0 ? " (your goal)" : " (from the weather)");
+            weather.Text = Weather is WeatherNow w
+                ? $"{Math.Round(w.FeelsLikeC)}° feels-like (high {Math.Round(w.TodayMaxFeelsLikeC)}°), {Math.Round(w.HumidityPct)}% humidity · {LocationNote}"
+                : "Weather: " + LocationNote;
+            on.Checked = _s.WaterEnabled;
+            sound.Checked = _s.WaterSound;
+        };
+    }
 }
 
 /// <summary>A minimal "type a city" dialog (WinForms has no built-in input box).</summary>

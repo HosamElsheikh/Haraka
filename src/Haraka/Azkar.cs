@@ -382,7 +382,7 @@ public sealed class AzkarForm : Form
 /// exercise if a break is about to start then (the 4 PM workout). Each is offered as a small card with "Read now" /
 /// "Later"; never during a meeting, an exercise window, or the minute before a break.
 /// </summary>
-public sealed class AzkarCoach
+public sealed class AzkarCoach : IFeature
 {
     readonly Settings _s;
     InfoToast? _toast;
@@ -390,20 +390,12 @@ public sealed class AzkarCoach
     bool _morningDue, _eveningDue;
     DateTime _morningAt, _eveningAt;
     int _morningIgnored, _eveningIgnored;
-    bool _deferring;   // the card is being closed because a break started: offer it again afterwards
     string _day = "";
+    readonly Attention _attention;
 
-    public AzkarCoach(Settings s) => _s = s;
-
-    /// <summary>The reader is open (an exercise break waits until you close it).</summary>
-    public bool ReaderOpen => _reader is not null;
-
-    /// <summary>A break is starting: a card on screen steps aside and comes back after the break (not counted as ignored).</summary>
-    public void PauseForBreak()
+    public AzkarCoach(Settings s, Attention attention)
     {
-        if (_toast is null) return;
-        _deferring = true;
-        _toast.Close();
+        _s = s; _attention = attention;
     }
 
     static string Today => DateTime.Now.ToString("yyyy-MM-dd");
@@ -446,14 +438,16 @@ public sealed class AzkarCoach
     }
 
     /// <summary>
-    /// Called every second. busy = an exercise window is open; quiet = in a meeting or reminders paused;
-    /// breakSoon = an exercise break is due within a minute (the azkar wait and come after it).
+    /// Called every second. The card is Important: it waits during an exercise window, a meeting, a pause, and the
+    /// minute before a break (it comes after it instead).
     /// </summary>
-    public void Tick(bool busy, bool quiet, TimeSpan idle, bool breakSoon)
+    public void Tick(Moment m)
     {
         RollDay();
-        if (!_s.AzkarEnabled || busy || quiet || breakSoon || _toast is not null || _reader is not null) return;
-        if (idle > TimeSpan.FromMinutes(2)) return;   // you're away; offered again when you're back
+        // No exercise breaks on a day off, so the morning azkar come once you're at the PC instead.
+        if (!m.Workday && !m.Paused && !m.BreakOpen && m.Idle < TimeSpan.FromSeconds(60)) OfferMorningOnDayOff();
+        if (!_s.AzkarEnabled || _toast is not null || _reader is not null || !_attention.May(Priority.Important, m)) return;
+        if (m.Idle > TimeSpan.FromMinutes(2)) return;   // you're away; offered again when you're back
 
         var now = DateTime.Now;
         if (!_eveningDue && _eveningIgnored < 3 && _s.AzkarEveningDate != Today && NowMinutes >= _s.AzkarEveningMinutes)
@@ -472,13 +466,13 @@ public sealed class AzkarCoach
         var title = morning ? "أذكار الصباح  ·  Morning azkar" : "أذكار المساء  ·  Evening azkar";
         var body = morning ? "A few minutes of morning remembrance. Read them now?" : "A few minutes of evening remembrance. Read them now?";
         Sounds.PlayAzkarChime();
-        _toast = new InfoToast(InfoToast.Dawn, title, body, "", new[] { "Read now", "Later" },
-            morning ? InfoToast.Sun : InfoToast.Crescent, autoCloseSeconds: 60);
+        _toast = _attention.Track(new InfoToast(InfoToast.Dawn, title, body, "", new[] { "Read now", "Later" },
+            morning ? InfoToast.Sun : InfoToast.Crescent, autoCloseSeconds: 60), Priority.Important);
         _toast.FormClosed += (_, _) =>
         {
             int answer = _toast!.Answer;
             _toast = null;
-            if (_deferring) { _deferring = false; return; }   // still due; offered again once the break is over
+            if (_attention.ClosingForBreak) return;   // a break started: still due, offered again once it's over
             if (answer == 0) { OpenReader(morning, manual: false); return; }
             var again = DateTime.Now.AddMinutes(answer == 1 ? 20 : 30);   // Later = 20 min; ignored = 30 min, up to three times
             if (morning) { _morningAt = again; if (answer < 0 && ++_morningIgnored >= 3) _morningDue = false; }
@@ -498,6 +492,7 @@ public sealed class AzkarCoach
             _s.Save();
         }
         _reader = new AzkarForm(morning);
+        _attention.Exclusive(_reader);   // a break waits while you read
         _reader.FormClosed += (_, _) =>
         {
             bool finished = _reader!.Finished;
@@ -512,4 +507,28 @@ public sealed class AzkarCoach
     }
 
     public void Close() { _toast?.Close(); _reader?.Close(); }
+
+    public string? Status(Moment m) => null;
+
+    /// <summary>The azkar half of tray → "Prayer times and azkar".</summary>
+    public void AddMenu(MenuBuilder menu)
+    {
+        var root = menu.Submenu("prayer", "Prayer times and azkar", MenuBuilder.Prayer);
+        var azkarOn = new ToolStripMenuItem("Morning and evening azkar", null, (_, _) => { _s.AzkarEnabled = !_s.AzkarEnabled; _s.Save(); });
+        var evening = MenuHelpers.Choice("Evening azkar from", new[] { 15 * 60, 15 * 60 + 30, 16 * 60, 16 * 60 + 30, 17 * 60 },
+            MenuHelpers.Clock, () => _s.AzkarEveningMinutes, v => { _s.AzkarEveningMinutes = v; _s.AzkarEveningDate = ""; _s.Save(); });
+        var meeting = MenuHelpers.Info();
+        root.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            azkarOn, evening,
+            new ToolStripMenuItem("Read the morning azkar now", null, (_, _) => ShowNow(morning: true)),
+            new ToolStripMenuItem("Read the evening azkar now", null, (_, _) => ShowNow(morning: false)),
+            new ToolStripSeparator(), meeting,
+        });
+        root.DropDownOpening += (_, _) =>
+        {
+            azkarOn.Checked = _s.AzkarEnabled;
+            meeting.Text = Meetings.InMeeting ? "Teams meeting detected: athan is quiet and short, azkar wait" : "No Teams meeting detected";
+        };
+    }
 }

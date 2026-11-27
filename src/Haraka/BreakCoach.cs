@@ -1,0 +1,343 @@
+namespace Haraka;
+
+/// <summary>
+/// The exercise breaks: counts seated time, opens the break window when it's time (or a small stand-up card during a
+/// Teams meeting), the end-of-day workout, snoozes, "you were away so that counted", and moving a break into the gap
+/// before a meeting from your calendar. Also its tray menus: take a break now, my levels, my equipment, timing.
+/// </summary>
+public sealed class BreakCoach : IFeature, IBreaks
+{
+    readonly Settings _s;
+    readonly Attention _attention;
+    readonly CalendarFeed _calendar;
+    readonly Func<TimeSpan, bool> _prayerWithin;
+    readonly Action<string, string> _notify;
+
+    TimeSpan _remaining;
+    DateTime _finisherHoldUntil;   // a snoozed end-of-day workout waits until this time
+    DateTime _lastBreakEnd = DateTime.MinValue;
+    DateTime _lastTick = DateTime.UtcNow;
+    DateTime _holdUntil = DateTime.MinValue;   // lunch / after-lunch walk: no break window until then
+    DateTime _nextMini = DateTime.MinValue;
+    bool _away, _warned;
+    int _snoozes;
+    BreakForm? _break;
+    InfoToast? _mini;   // "stand up for a minute": shown instead of the exercise window during a meeting
+
+    public event Action<BreakOutcome>? Ended;
+    /// <summary>You stood up (stand-up card, a walk, standing on a call).</summary>
+    public event Action? Stood;
+    public event Action? Changed;
+
+    /// <param name="prayerWithin">True if a prayer (with the athan on) is that close: a break would just be cut short.</param>
+    /// <param name="notify">Shows a tray balloon (title, text).</param>
+    public BreakCoach(Settings s, Attention attention, CalendarFeed calendar, Func<TimeSpan, bool> prayerWithin, Action<string, string> notify)
+    {
+        _s = s; _attention = attention; _calendar = calendar; _prayerWithin = prayerWithin; _notify = notify;
+        ResetSitTimer();
+    }
+
+    public bool IsOpen => _break != null;
+    public TimeSpan Remaining => _remaining;
+    public TimeSpan SinceLastBreak => DateTime.Now - _lastBreakEnd;
+    public int BreaksToday { get { RollStatsDay(); return _s.BreaksToday; } }
+
+    static string TodayString => DateTime.Now.ToString("yyyy-MM-dd");
+
+    /// <summary>A break is due within a minute, or the end-of-day workout is due (other cards wait until after it).</summary>
+    public bool DueSoon(DateTime now, bool ramadan) => FinisherDue(now, ramadan) || _remaining <= TimeSpan.FromMinutes(1);
+
+    public void ResetSitTimer()
+    {
+        _remaining = TimeSpan.FromMinutes(_s.SitMinutes);
+        _warned = false;
+        _lastTick = DateTime.UtcNow;
+    }
+
+    public void Hold(TimeSpan span) => _holdUntil = DateTime.Now + span;
+
+    public void Tick(Moment m)
+    {
+        var nowUtc = DateTime.UtcNow;
+        var elapsed = nowUtc - _lastTick;   // wall-clock based, so timer drift and sleep don't matter
+        _lastTick = nowUtc;
+        _ramadanNow = m.Ramadan;
+
+        if (_break != null || m.Paused) return;
+        // Day off, or "Done for today": no exercise reminders (the tray menu's "Take a break now" still works).
+        if (!m.Workday || m.DayClosed) return;
+
+        var awayThreshold = TimeSpan.FromMinutes(_s.AwayResetMinutes);
+        if (elapsed > awayThreshold) _away = true;   // PC was asleep / locked for a while
+        if (m.Idle >= awayThreshold && !m.Meeting)   // listening in a meeting without typing isn't being away
+        {
+            _away = true;
+            return;
+        }
+        if (_away)
+        {
+            // You were up and away from the desk; that counts as a break.
+            _away = false;
+            ResetSitTimer();
+            return;
+        }
+
+        // The end-of-day workout has a fixed time (30 min before you finish), whatever the sit timer says.
+        if (FinisherDue(m.Now, m.Ramadan) && m.AtDesk)
+        {
+            Due(BreakKind.Finisher, m);
+            if (_break != null) return;
+        }
+
+        _remaining -= elapsed;
+
+        // Calendar: if a meeting starts before this break would be over, but there's still room for it now, take it now.
+        if (!m.Meeting && m.AtDesk && _remaining > TimeSpan.Zero && _remaining <= TimeSpan.FromMinutes(10) && _calendar.Next(m.Now) is BusyBlock nb)
+        {
+            var untilMeeting = nb.Start - m.Now;
+            var breakLength = TimeSpan.FromMinutes(_s.BreakMinutes);
+            if (untilMeeting > breakLength + TimeSpan.FromMinutes(1) && untilMeeting < _remaining + breakLength)
+            {
+                Due(null, m);
+                if (_break != null) return;
+            }
+        }
+
+        if (!_warned && _remaining > TimeSpan.Zero && _remaining <= TimeSpan.FromMinutes(1) && !m.Meeting)
+        {
+            _warned = true;
+            _notify("Break in 1 minute", "Finish your thought, then stand up.");
+        }
+
+        if (_remaining <= TimeSpan.Zero && m.AtDesk) Due(null, m);
+    }
+
+    /// <summary>
+    /// A break is due. In a Teams meeting you get a small stand-up card instead (no window, no sound), and the real break
+    /// waits until the meeting is over, plus a minute to hang up.
+    /// </summary>
+    void Due(BreakKind? kind, Moment m)
+    {
+        if (_attention.ExclusiveOpen) return;          // reading the azkar: the break waits until you close the reader
+        if (DateTime.Now < _holdUntil) return;          // at lunch / on the after-lunch walk
+        if (_prayerWithin(TimeSpan.FromMinutes(10))) return;   // you'll be up for the prayer anyway
+        if (m.Meeting) ShowMiniStandUp(m);
+        else if (!m.MeetingJustEnded) Start(kind);
+    }
+
+    void ShowMiniStandUp(Moment m)
+    {
+        if (_mini is not null || DateTime.Now < _nextMini || !_attention.May(Priority.Nudge, m, meetingCard: true)) return;
+        string body = m.CameraOn
+            ? "You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths."
+            : "You're in a meeting with your camera off: stand up and stay standing for the rest of the call.";
+        _mini = _attention.Track(new InfoToast(InfoToast.Mint, "Stand up for a minute", body,
+            "", new[] { "Done", "Later" }, InfoToast.StandUpArt, autoCloseSeconds: 45), Priority.Nudge);
+        _mini.FormClosed += (_, _) =>
+        {
+            int answer = _mini!.Answer;
+            _mini = null;
+            if (answer == 0) StoodUp();   // the sit timer starts over; no stand-up card for a full sit interval
+            else _nextMini = DateTime.Now.AddMinutes(answer == 1 ? 10 : 15);   // Later: 10 min. Ignored: 15 min.
+        };
+        _mini.Show();
+    }
+
+    public void Start(BreakKind? kind)
+    {
+        if (_break != null) return;
+        _attention.ClearForBreak();   // cards on screen step aside (each asks again later)
+        var k = kind ?? KindForNow();
+        Sounds.Play(SoundCue.BreakStart);
+        _break = new BreakForm(_s, canSnooze: _snoozes < _s.MaxSnoozes, k);
+        _attention.Exclusive(_break);
+        _break.FormClosed += (_, _) =>
+        {
+            var result = _break!.Result;
+            int seconds = _break.ExerciseSeconds;
+            _break = null;
+            OnEnded(new BreakOutcome(result, k, seconds));
+        };
+        _break.Show();
+        Changed?.Invoke();
+    }
+
+    bool _ramadanNow;
+
+    /// <summary>
+    /// Strength peaks in the late afternoon, so the last ~90 minutes of the workday get strength breaks; the rest of the
+    /// day gets short, light ones. In Ramadan: light ones only (strength moves to after iftar).
+    /// </summary>
+    BreakKind KindForNow()
+    {
+        if (_ramadanNow) return BreakKind.Day;
+        int now = DateTime.Now.Hour * 60 + DateTime.Now.Minute, end = _s.WorkEndMinutes;
+        return now >= end - 90 && now < end + 60 ? BreakKind.Strength : BreakKind.Day;
+    }
+
+    bool FinisherDue(DateTime now, bool ramadan)
+    {
+        int min = now.Hour * 60 + now.Minute, end = _s.WorkEndMinutes;
+        return !ramadan                                   // in Ramadan the workout is offered after iftar instead
+            && _s.FinisherDate != now.ToString("yyyy-MM-dd")
+            && min >= end - 30 && min < end + 60          // don't fire at 9 pm if the PC was left on
+            && DateTime.Now >= _finisherHoldUntil
+            && DateTime.Now - _lastBreakEnd >= TimeSpan.FromMinutes(10);   // not right on top of another break
+    }
+
+    void OnEnded(BreakOutcome o)
+    {
+        _lastBreakEnd = DateTime.Now;
+        var rec = History.Today(_s);
+        if (o.Kind == BreakKind.Finisher)
+        {
+            if (o.Result == BreakResult.Snoozed) _finisherHoldUntil = DateTime.Now.AddMinutes(_s.SnoozeMinutes);
+            else { _s.FinisherDate = TodayString; _s.Save(); }   // done or skipped: don't ask again today
+            if (o.Result == BreakResult.Completed) rec.Workout = true;
+        }
+        switch (o.Result)
+        {
+            case BreakResult.Completed:
+                _snoozes = 0;
+                RollStatsDay();
+                _s.BreaksToday++;
+                _s.Save();
+                ResetSitTimer();
+                rec.Breaks++;
+                rec.ExerciseSeconds += o.ExerciseSeconds;
+                break;
+            case BreakResult.Skipped:
+                rec.Skipped++;
+                _snoozes = 0;
+                ResetSitTimer();
+                break;
+            case BreakResult.Snoozed:
+                _snoozes++;
+                _remaining = TimeSpan.FromMinutes(_s.SnoozeMinutes);
+                _warned = true;
+                _lastTick = DateTime.UtcNow;
+                break;
+        }
+        History.Save(force: true);
+        Ended?.Invoke(o);
+        Changed?.Invoke();
+    }
+
+    /// <summary>You stood up (stand-up card, standing on a call, a walk): the sit timer starts over, no stand-up card for a while.</summary>
+    public void StoodUp()
+    {
+        _snoozes = 0;
+        ResetSitTimer();
+        _nextMini = DateTime.Now.AddMinutes(_s.SitMinutes);
+        History.Today(_s).StandUps++;
+        History.Save(force: true);
+        Stood?.Invoke();
+        Changed?.Invoke();
+    }
+
+    void RollStatsDay()
+    {
+        if (_s.StatsDate == TodayString) return;
+        _s.StatsDate = TodayString;
+        _s.BreaksToday = 0;
+        _s.Save();
+    }
+
+    /// <summary>The main status line (the tray app adds "Paused until..." itself).</summary>
+    public string Line(Moment m) =>
+        _break != null ? "On a break" :
+        !m.Workday ? "Day off: no break reminders" :
+        m.DayClosed ? "Done for today" :
+        m.Meeting ? "In a Teams meeting: stand-up cards only" :
+        DateTime.Now < _holdUntil ? $"Lunch / walk: breaks resume at {_holdUntil:t}" :
+        _away ? "Away — timer resets when you're back" :
+        $"Next break in {Math.Max(1, (int)Math.Ceiling(_remaining.TotalMinutes))} min";
+
+    public string? Status(Moment m) => $"{BreaksToday} breaks today";
+
+    // ---------- tray menu ----------
+
+    public void AddMenu(MenuBuilder menu)
+    {
+        menu.Add(MenuBuilder.Actions, new ToolStripMenuItem("Take a break now", null, (_, _) => Start(null)));
+        menu.Add(MenuBuilder.Actions, new ToolStripMenuItem("Start the end-of-day workout now", null, (_, _) => Start(BreakKind.Finisher)));
+        menu.Add(MenuBuilder.Levels, LevelsMenu());
+        menu.Add(MenuBuilder.Gear, GearMenu());
+        string Minutes(int v, int recommended) => v == recommended ? $"{v} min (recommended)" : $"{v} min";
+        menu.Add(MenuBuilder.Timing, MenuHelpers.Choice("Sit interval", new[] { 25, 30, 45, 60 }, v => Minutes(v, 30),
+            () => _s.SitMinutes, v => { _s.SitMinutes = v; _s.Save(); ResetSitTimer(); Changed?.Invoke(); }));
+        menu.Add(MenuBuilder.Timing, MenuHelpers.Choice("Break length", new[] { 2, 3, 5 }, v => Minutes(v, 3),
+            () => _s.BreakMinutes, v => { _s.BreakMinutes = v; _s.Save(); Changed?.Invoke(); }));
+    }
+
+    /// <summary>
+    /// Where you are on each progression (set by your "how did it feel?" answers); pick a rung to move there by hand.
+    /// Rebuilt every time it opens, so it reflects new equipment and today's ratings.
+    /// </summary>
+    ToolStripMenuItem LevelsMenu()
+    {
+        var levels = new ToolStripMenuItem("My levels");
+        levels.DropDownItems.Add(new ToolStripMenuItem("(loading)"));   // so the arrow shows
+        levels.DropDownOpening += (_, _) =>
+        {
+            levels.DropDownItems.Clear();
+            foreach (var l in Ladders.All)
+            {
+                var cur = Ladders.Current(l, _s);
+                if (cur is null) continue;   // needs equipment you haven't ticked
+                var st = Ladders.State(l, _s);
+                string target = Ladders.Target(l, cur.Value.Ex, st.Dose, Ladders.AtCeiling(l, _s, cur.Value.Index));
+                var item = new ToolStripMenuItem($"{l.Family}: {cur.Value.Ex.Name}" + (target.Length > 0 ? $" · {target}" : ""));
+                foreach (var (index, ex) in Ladders.Available(l, _s.Gear))
+                {
+                    var rung = new ToolStripMenuItem($"{index + 1}. {ex.Name}") { Checked = index == cur.Value.Index };
+                    rung.Click += (_, _) => { Ladders.SetLevel(l, _s, index); _s.Save(); };
+                    item.DropDownItems.Add(rung);
+                }
+                var locked = l.StepNames.Select((n, i) => (n, i)).Where(x => Ladders.Find(x.n) is Exercise e && (e.Needs & ~_s.Gear) != 0).ToList();
+                if (locked.Count > 0)
+                {
+                    item.DropDownItems.Add(new ToolStripSeparator());
+                    foreach (var (n, i) in locked)
+                        item.DropDownItems.Add(MenuHelpers.Info($"{i + 1}. {n} (needs {GearInfo.Describe(Ladders.Find(n)!.Needs & ~_s.Gear)})"));
+                }
+                levels.DropDownItems.Add(item);
+            }
+            levels.DropDownItems.Add(new ToolStripSeparator());
+            levels.DropDownItems.Add(MenuHelpers.Info("Levels change from your answers after each break"));
+        };
+        return levels;
+    }
+
+    /// <summary>Tick what you own; exercises needing anything unticked are skipped (ladders step around them).</summary>
+    ToolStripMenuItem GearMenu()
+    {
+        var gearMenu = new ToolStripMenuItem("My equipment");
+        foreach (var (gear, name, unlocks) in GearInfo.Items)
+        {
+            var item = new ToolStripMenuItem(name) { Tag = gear, ToolTipText = "Unlocks: " + unlocks, CheckOnClick = false };
+            item.Click += (_, _) =>
+            {
+                _s.Gear ^= gear;
+                _s.Save();
+                if (_s.Gear.HasFlag(gear)) _notify($"{name}: unlocked", "Now in your workouts: " + unlocks + ".");
+            };
+            gearMenu.DropDownItems.Add(item);
+        }
+        gearMenu.DropDownItems.Add(new ToolStripSeparator());
+        gearMenu.DropDownItems.Add(MenuHelpers.Info("A door frame is assumed (door-frame rows)"));
+        gearMenu.DropDownOpening += (_, _) =>
+        {
+            foreach (var i in gearMenu.DropDownItems.OfType<ToolStripMenuItem>())
+                if (i.Tag is Gear g) i.Checked = _s.Gear.HasFlag(g);
+        };
+        gearMenu.DropDown.ShowItemToolTips = true;
+        return gearMenu;
+    }
+
+    public void Close()
+    {
+        _break?.Close();
+        _mini?.Close();
+    }
+}
