@@ -166,8 +166,9 @@ public sealed class BreakForm : Form
         s.State.NextExerciseIndex = (s.State.NextExerciseIndex + 1) % 100_000;
         s.Save();
 
-        // The end-of-day workout finishes with its cool-down stretches; no walk tacked on.
-        if (_kind != BreakKind.Finisher && total - used >= 15)
+        // The end-of-day workout finishes with its cool-down stretches, and after a game the next one may be in the
+        // queue already: no walk tacked on to either.
+        if (_kind is not (BreakKind.Finisher or BreakKind.Game) && total - used >= 15)
             _steps.Add(new Step(L.T("Now go walk"),
                 L.T("Walk around: refill your water, take the stairs, step outside. While you're up, look at something far away (20+ feet) to rest your eyes. Come back when the timer ends."),
                 total - used,
@@ -288,6 +289,7 @@ public sealed class BreakForm : Form
     {
         BreakKind.Finisher => L.T("END-OF-DAY WORKOUT"),
         BreakKind.Strength => L.T("STRENGTH BREAK"),
+        BreakKind.Game => L.T("AFTER-GAME BREAK"),
         _ => L.T("MOVE BREAK"),
     };
 
@@ -327,6 +329,8 @@ public sealed class BreakForm : Form
             ? L.T("How did these feel? Your answers pick next time's version (Really easy = harder next time, Hard = easier).")
             : _finished && _kind == BreakKind.Finisher
             ? L.T("That's today's workout done. Drink some water; the stretches you just did are your cool-down.")
+            : _finished && _kind == BreakKind.Game
+            ? L.T("Good game. Drink some water, and sit back down tall before the next one.")
             : _finished
             ? L.F("Break done. Next reminder in {0} minutes. Sit back down tall: feet flat, shoulders relaxed, screen at eye level.", _sitMinutes)
             : step.Text;

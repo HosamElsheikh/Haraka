@@ -349,7 +349,7 @@ public sealed class PrayerCoach : IFeature
         if (_headsUpDay != Today) { _headsUpDay = Today; _headsUpDone.Clear(); }
 
         // The heads-up: "Dhuhr in 10 minutes", so you can wrap up a call or a task.
-        if (_toast is null && _headsUp is null)
+        if (_toast is null && _headsUp is null && !m.InGame)   // no heads-up card over a game
             foreach (var p in Enum.GetValues<Prayer>())
             {
                 if (!Enabled(p) || _headsUpDone.Contains(p) || Done(p)) continue;
@@ -372,7 +372,8 @@ public sealed class PrayerCoach : IFeature
             {
                 MarkDone(p);
                 _headsUp?.Close();   // the heads-up has done its job
-                Announce(p, at, quiet, test: false);
+                if (m.InGame) AthanPlayer.Play(_s, meeting: true);   // in a game: the short, quiet athan, and no card
+                else Announce(p, at, quiet, test: false);
                 return;
             }
         }

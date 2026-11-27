@@ -34,7 +34,7 @@ To add a language: a `Lang/xx.json`, an `EmbeddedResource` line in the csproj an
 ## Settings
 
 `%APPDATA%\Haraka\settings.json`, grouped by feature (Breaks, Workday, Training, Water, Location, Prayers, Azkar,
-Routine, App, State) and versioned. Older flat files are upgraded on start, with the original kept as
+Routine, Games, App, State) and versioned. Older flat files are upgraded on start, with the original kept as
 `settings.json.v2.bak`. Tray menu → **Share settings** exports your preferences to a file a friend can import; the
 export never includes your location, calendar link, athan file, levels or history, and importing keeps yours.
 
@@ -130,6 +130,17 @@ needed. Limits: a meeting where you never join audio and have no camera (e.g. a 
 **Audio-only calls:** three minutes into a call with your camera off, a card suggests standing or pacing while you
 listen ("Standing" restarts the sit timer). It comes once per call, and the "Stand up for a minute" card says the same
 when the camera is off.
+
+## After games (League of Legends)
+
+Haraka watches for the game itself (`League of Legends.exe`, which runs from the loading screen to the end of a
+match; the Riot client stays open between games). While a game is on, nothing appears at all: no cards, no break
+window, no heads-up before a prayer, and the athan plays the short, quiet meeting version with no card. About 20
+seconds after the game closes (so a crash and reconnect is still the same game), the after-game break opens: about
+4 to 5 minutes of one shoulder or neck move, wrist prep, one set of squats or push-ups at your level, a lower-back
+and a hamstring stretch. Snooze it and it comes back after the snooze time, but never during a game; queue straight
+into the next game and it waits for that one's end. Games shorter than 10 minutes (remakes) are skipped.
+Tray menu → **After games** turns it off, changes the minimum length or starts the break by hand.
 
 ## Daily routine
 
@@ -262,7 +273,7 @@ The app is in `src/Haraka`, the tests in `tests/Haraka.Tests`.
   cards away from breaks, meetings and each other
 - `Core/Feature.cs` – the feature contract (`Tick`, `AddMenu`, `Status`) and the menu builder; `Core/L.cs` – translations
 - Features: `BreakCoach.cs` (sit timer and breaks), `Water.cs` (WaterCoach), `Prayer.cs` (PrayerCoach),
-  `Azkar.cs` (AzkarCoach), `DayCoach.cs` (workdays, Ramadan, daily routine)
+  `Azkar.cs` (AzkarCoach), `DayCoach.cs` (workdays, Ramadan, daily routine), `GameCoach.cs` (after-game breaks)
 - `TrayApp.cs` – the shell: builds the Moment, ticks the features, tray menu; `Settings.cs` – settings, upgrade,
   export/import
 - `BreakForm.cs` – the break window and the "how did it feel?" screen

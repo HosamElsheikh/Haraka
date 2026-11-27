@@ -64,6 +64,7 @@ public sealed class BreakCoach : IFeature, IBreaks
         _ramadanNow = m.Ramadan;
 
         if (_break != null || m.Paused) return;
+        if (m.InGame) return;   // never during a game; the game coach offers its own break when it ends
         // Day off, or "Done for today": no exercise reminders (the tray menu's "Take a break now" still works).
         if (!m.Workday || m.DayClosed) return;
 
@@ -211,6 +212,8 @@ public sealed class BreakCoach : IFeature, IBreaks
                 _snoozes = 0;
                 ResetSitTimer();
                 break;
+            case BreakResult.Snoozed when o.Kind == BreakKind.Game:
+                break;   // the game coach asks again; the sit timer is left alone
             case BreakResult.Snoozed:
                 _snoozes++;
                 _remaining = TimeSpan.FromMinutes(_s.Breaks.SnoozeMinutes);

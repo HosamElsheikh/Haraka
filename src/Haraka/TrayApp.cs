@@ -23,6 +23,7 @@ public sealed class TrayApp : ApplicationContext
     readonly PrayerCoach _prayer;
     readonly AzkarCoach _azkar;
     readonly DayCoach _day;
+    readonly GameCoach _games;
     readonly IFeature[] _tickOrder;     // water, prayer, azkar, the daily routine, then the breaks
     readonly IFeature[] _statusOrder;   // "… breaks today · water … · iftar … · Dhuhr …"
 
@@ -54,8 +55,9 @@ public sealed class TrayApp : ApplicationContext
         _water = new WaterCoach(_s, _attention, Notify);
         _azkar = new AzkarCoach(_s, _attention);
         _day = new DayCoach(_s, _calendar, _attention, _breaks, _water, Notify);
-        _tickOrder = new IFeature[] { _water, _prayer, _azkar, _day, _breaks };
-        _statusOrder = new IFeature[] { _breaks, _water, _prayer };
+        _games = new GameCoach(_s, _attention, _breaks);
+        _tickOrder = new IFeature[] { _water, _prayer, _azkar, _day, _games, _breaks };
+        _statusOrder = new IFeature[] { _games, _breaks, _water, _prayer };
 
         // What a finished break means for the others.
         _breaks.Ended += o =>
@@ -67,6 +69,7 @@ public sealed class TrayApp : ApplicationContext
         _water.Changed += UpdateStatus;
         _prayer.Changed += UpdateStatus;
         _day.Changed += UpdateStatus;
+        _games.Changed += UpdateStatus;
 
         // ---- the tray menu ----
         var menu = new MenuBuilder();
@@ -75,7 +78,7 @@ public sealed class TrayApp : ApplicationContext
         _pause.Click += (_, _) => { if (_pausedUntil is null) Pause(TimeSpan.FromHours(1)); else Resume(); };
         menu.Add(MenuBuilder.Pause, _pause);
         menu.Separator(MenuBuilder.Pause);
-        foreach (var f in new IFeature[] { _breaks, _day, _water, _prayer, _azkar }) f.AddMenu(menu);
+        foreach (var f in new IFeature[] { _breaks, _day, _water, _prayer, _azkar, _games }) f.AddMenu(menu);
         menu.Separator(MenuBuilder.Gear);
         menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice(L.T("Workday starts at"), new[] { 7 * 60, 7 * 60 + 30, 8 * 60, 8 * 60 + 30, 9 * 60, 9 * 60 + 30, 10 * 60 },
             MenuHelpers.Clock, () => _s.Workday.StartMinutes, v => { _s.Workday.StartMinutes = v; _s.Save(); UpdateStatus(); }));
@@ -123,11 +126,12 @@ public sealed class TrayApp : ApplicationContext
         bool ramadan = Ramadan.IsRamadan(now, _s.Routine.RamadanMode);
         var prayers = _prayer.TodayTimes();
         bool meeting = Meetings.InMeeting;
+        bool inGame = _games.Update(now, Games.Running);
         // Cards wait for a break that's about to start (e.g. the 4 PM workout): they come after it.
-        bool breakSoon = !paused && workday && !closed && _breaks.DueSoon(now, ramadan);
+        bool breakSoon = !paused && workday && !closed && !inGame && _breaks.DueSoon(now, ramadan);
 
         var m = new Moment(now, Idle.Get(), workday, closed, paused, meeting, Meetings.CameraOn, Meetings.Started, Meetings.JustEnded,
-            ramadan, ramadan && Ramadan.Fasting(now, prayers), prayers, _water.Weather, _breaks.IsOpen, breakSoon);
+            ramadan, ramadan && Ramadan.Fasting(now, prayers), prayers, _water.Weather, _breaks.IsOpen, breakSoon, inGame);
         _last = m;
 
         _calendar.Tick();

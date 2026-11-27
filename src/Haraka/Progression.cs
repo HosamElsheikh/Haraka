@@ -378,6 +378,8 @@ public static class Planner
     ///   Strength (last ~90 min of work, ~4 min): one strength set + one core set + the two stretches.
     ///   Finisher (once, ~30 min before you leave, ~12 min): the Recommended Routine's warm-up, two rounds of a
     ///            pull + squat pair, a hinge (+ dip) set, two core sets, one cool-down stretch.
+    ///   Game     (after each game, ~4 min): what a game in the chair needs undoing: shoulders or neck, wrists,
+    ///            one easy-going set (squats or push-ups), a lower-back and a hamstring stretch.
     /// </summary>
     public static List<Planned> Plan(int round, BreakKind kind, Settings s)
     {
@@ -418,6 +420,16 @@ public static class Planner
 
                 // Cool-down: one stretch, alternating lower back / hamstrings.
                 Add(new Planned(round % 2 == 0 ? Pick(lowBack, round / 2) : Pick(hams, round / 2)));
+                break;
+            }
+            case BreakKind.Game:
+            {
+                string[] opener = { "Shoulder rolls", "W-to-Y raises", "Neck side stretch", "Overhead reach" };
+                Add(new Planned(Named(opener[round % opener.Length])!));
+                if (Named("GMB wrist prep") is Exercise wrists) Add(new Planned(wrists));
+                Add(FromLadder(round % 2 == 0 ? "squat" : "pushup", s));
+                Add(new Planned(Pick(lowBack, round)));
+                Add(new Planned(Pick(hams, round)));
                 break;
             }
             case BreakKind.Strength:

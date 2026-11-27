@@ -18,7 +18,8 @@ public enum Priority
 /// a card and registers it with <see cref="Track{T}"/>; the exercise window and the azkar reader register as
 /// exclusive windows. The rules:
 /// <list type="bullet">
-/// <item>Urgent cards always show (prayer times don't move).</item>
+/// <item>During a game, nothing at all: not even urgent cards (the athan plays short and quiet, without a card).</item>
+/// <item>Urgent cards always show otherwise (prayer times don't move).</item>
 /// <item>Nothing else while the exercise window or the azkar reader is open, or while reminders are paused.</item>
 /// <item>In a Teams meeting only cards meant for meetings (water without sound, "stand up", the athan).</item>
 /// <item>In the minute before an exercise break, no Important or Ambient card (they come after the break).</item>
@@ -42,6 +43,7 @@ public sealed class Attention
     /// <summary>May a card of this priority appear now? meetingCard: the card is meant for meetings too.</summary>
     public bool May(Priority p, Moment m, bool meetingCard = false)
     {
+        if (m.InGame) return false;
         if (p == Priority.Urgent) return true;
         if (ExclusiveOpen || m.BreakOpen || m.Paused) return false;
         if (m.Meeting && !meetingCard) return false;

@@ -71,6 +71,13 @@ public sealed class AzkarSettings
     public int EveningMinutes { get; set; } = 16 * 60;  // evening azkar from this time on
 }
 
+/// <summary>Breaks after games (League of Legends): nothing during a game, a stretch break right after it.</summary>
+public sealed class GameSettings
+{
+    public bool AfterGameBreak { get; set; } = true;    // stretch break when a game ends
+    public int MinMinutes { get; set; } = 10;           // only after games at least this long (skips remakes)
+}
+
 /// <summary>The daily routine around the breaks.</summary>
 public sealed class RoutineSettings
 {
@@ -119,6 +126,7 @@ public sealed class Settings
     public PrayerSettings Prayers { get; set; } = new();
     public AzkarSettings Azkar { get; set; } = new();
     public RoutineSettings Routine { get; set; } = new();
+    public GameSettings Games { get; set; } = new();
     public AppSettings App { get; set; } = new();
     public AppState State { get; set; } = new();
 
@@ -229,6 +237,7 @@ public sealed class Settings
             ["Prayers"] = JsonSerializer.SerializeToNode(copy.Prayers),
             ["Azkar"] = JsonSerializer.SerializeToNode(copy.Azkar),
             ["Routine"] = JsonSerializer.SerializeToNode(copy.Routine),
+            ["Games"] = JsonSerializer.SerializeToNode(copy.Games),
             ["SoundTheme"] = copy.App.SoundTheme,
         };
         ((JsonObject)o["Prayers"]!).Remove("AthanFile");      // a path on this PC
@@ -252,6 +261,7 @@ public sealed class Settings
         Prayers = Read("Prayers", Prayers);
         Azkar = Read("Azkar", Azkar);
         Routine = Read("Routine", Routine);
+        Games = Read("Games", Games);
         if (o["SoundTheme"]?.GetValue<string>() is string theme) App.SoundTheme = theme;
         Prayers.AthanFile = athanFile;
         Routine.CalendarUrl = calendar;

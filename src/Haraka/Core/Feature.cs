@@ -48,7 +48,7 @@ public sealed class MenuBuilder
 {
     // Order slots (lower = higher in the menu).
     public const int Status = 0, Actions = 10, Pause = 20, Week = 40, Routine = 41, Water = 42, Prayer = 43,
-                     Levels = 44, Gear = 45, Timing = 60, Schedule = 62, App = 64, Exit = 99;
+                     Levels = 44, Gear = 45, Games = 46, Timing = 60, Schedule = 62, App = 64, Exit = 99;
 
     readonly List<(int Order, int Seq, ToolStripItem Item)> _items = new();
     readonly Dictionary<string, ToolStripMenuItem> _submenus = new();
