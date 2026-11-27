@@ -123,7 +123,7 @@ public sealed class GameCoach : IFeature
             // It's over: everything comes back where you left it. A break you were in the middle of is the
             // after-game break, so no second one after it.
             foreach (var p in _suspended) p.Resume();
-            if (_suspended.Contains(_breaks as IPausable)) _pending = false;
+            if (_breaks is IPausable b && _suspended.Contains(b)) _pending = false;
             _suspended.Clear();
         }
         _wasInGame = inGame;
