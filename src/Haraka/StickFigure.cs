@@ -99,18 +99,46 @@ public static class StickFigure
 
 public static class AppIcon
 {
-    /// <summary>Green disc with a dark figure, arms up. Drawn at any size.</summary>
+    static readonly Color Mint = Color.FromArgb(79, 209, 165), Night = Color.FromArgb(24, 27, 38);
+
+    /// <summary>"Mint night": a mint disc, a dark crescent and a dark figure with arms raised inside it.
+    /// Drawn on a 64-unit grid at any size; strokes get relatively thicker as the icon gets smaller so it still
+    /// reads at 16 px in the tray.</summary>
     public static Bitmap Render(int size)
     {
         var bmp = new Bitmap(size, size);
-        float u = size / 32f;
+        float u = size / 64f;
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.Clear(Color.Transparent);
-        using var bg = new SolidBrush(Color.FromArgb(79, 209, 165));
-        g.FillEllipse(bg, 1 * u, 1 * u, 30 * u, 30 * u);
-        var pose = Pose.Standing with { LShoulder = 140, RShoulder = 140, LHip = 14, RHip = 14, LKnee = 14, RKnee = 14 };
-        StickFigure.Draw(g, new RectangleF(4 * u, 3 * u, 24 * u, 27 * u), pose, Color.FromArgb(24, 27, 38), showGround: false);
+        RectangleF Circle(float cx, float cy, float r) => new((cx - r) * u, (cy - r) * u, 2 * r * u, 2 * r * u);
+
+        using (var bg = new SolidBrush(Mint)) g.FillEllipse(bg, Circle(32, 32, 30));
+
+        // Crescent: a circle with a slightly smaller, offset circle taken out (they meet at (40, 8) and (40, 56)).
+        using (var outer = new GraphicsPath())
+        using (var inner = new GraphicsPath())
+        using (var crescent = new Region())
+        using (var night = new SolidBrush(Night))
+        {
+            outer.AddEllipse(Circle(33, 32, 25));
+            inner.AddEllipse(Circle(40, 32, 24));
+            crescent.Intersect(outer);
+            crescent.Exclude(inner);
+            g.FillRegion(night, crescent);
+        }
+
+        // The figure, arms raised, standing in the crescent's opening.
+        float w = size >= 64 ? 4.5f : size >= 48 ? 5.2f : size >= 32 ? 6f : size >= 24 ? 6.8f : 7.5f;
+        using (var pen = new Pen(Night, w * u) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        {
+            void Line(float x1, float y1, float x2, float y2) => g.DrawLine(pen, x1 * u, y1 * u, x2 * u, y2 * u);
+            Line(38, 27, 38, 42);                            // body
+            Line(38, 42, 34, 52); Line(38, 42, 42, 52);      // legs
+            Line(38, 30, 30.5f, 21); Line(38, 30, 45.5f, 21); // arms up, in a wide V clear of the head
+        }
+        using (var head = new SolidBrush(Night)) g.FillEllipse(head, Circle(38, 17.5f, 4f + w * 0.15f));
         return bmp;
     }
 
