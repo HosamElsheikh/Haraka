@@ -19,6 +19,9 @@
     <EmbeddedResource Include="AzkarText\morning.json" LogicalName="Haraka.AzkarText.morning.json" />
     <EmbeddedResource Include="AzkarText\evening.json" LogicalName="Haraka.AzkarText.evening.json" />
     <EmbeddedResource Include="AzkarText\KFGQPC-HAFS-Uthmanic-v3.ttf" LogicalName="Haraka.AzkarText.KFGQPC-HAFS-Uthmanic-v3.ttf" />
+    <!-- The athan recording (Omar Hisham Al Arabi), unpacked to %APPDATA%\Haraka on first use. Private repo only:
+         delete Athan\athan.mp3 before sharing the exe or the code (the build then simply leaves it out). -->
+    <EmbeddedResource Include="Athan\athan.mp3" LogicalName="Haraka.Athan.athan.mp3" Condition="Exists('Athan\athan.mp3')" />
     <!-- Interface translations (English text → translation). -->
     <EmbeddedResource Include="Lang\ar.json" LogicalName="Haraka.Lang.ar.json" />
   </ItemGroup>

@@ -125,7 +125,10 @@ public static class AthanPlayer
     static bool _open, _chime;
     static DateTime _chimeEnds;
 
-    /// <summary>The recording to use: the one picked in the tray menu, else athan.mp3/.wav/.wma in the settings folder or next to the exe.</summary>
+    /// <summary>
+    /// The recording to use: the one picked in the tray menu, else athan.mp3/.wav/.wma in the settings folder or next to
+    /// the exe, else the recording built into the exe (unpacked to the settings folder the first time).
+    /// </summary>
     public static string? FindFile(Settings s)
     {
         if (s.Prayers.AthanFile.Length > 0 && File.Exists(s.Prayers.AthanFile)) return s.Prayers.AthanFile;
@@ -135,7 +138,31 @@ public static class AthanPlayer
                 var p = Path.Combine(dir, "athan" + ext);
                 if (File.Exists(p)) return p;
             }
-        return null;
+        return Unpack();
+    }
+
+    /// <summary>Is a recording built into this exe?</summary>
+    internal static bool Bundled => typeof(AthanPlayer).Assembly.GetManifestResourceInfo(BundledName) is not null;
+
+    const string BundledName = "Haraka.Athan.athan.mp3";
+
+    /// <summary>Writes the built-in recording out (the player needs a file). In tests: to a temp folder, never your settings.</summary>
+    internal static string? Unpack()
+    {
+        using var stream = typeof(AthanPlayer).Assembly.GetManifestResourceStream(BundledName);
+        if (stream is null) return null;
+        try
+        {
+            var dir = Settings.DisableSaving ? Path.Combine(Path.GetTempPath(), "haraka-test") : Settings.Folder;
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "athan.mp3");
+            var temp = path + ".part";
+            using (var f = File.Create(temp)) stream.CopyTo(f);
+            File.Move(temp, path, overwrite: true);
+            return path;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     public static bool IsPlaying

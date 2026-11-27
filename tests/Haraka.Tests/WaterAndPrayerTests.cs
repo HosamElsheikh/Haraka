@@ -56,4 +56,16 @@ public sealed class PrayerTests
         Assert.Equal("Dhuhr", PrayerCoach.Name(Prayer.Dhuhr, new DateTime(2026, 11, 26)));
         Assert.Equal("Asr", PrayerCoach.Name(Prayer.Asr, new DateTime(2026, 11, 27)));
     }
+
+    [Fact]
+    public void The_built_in_athan_unpacks_whole_and_never_into_your_settings()
+    {
+        var repoCopy = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Haraka", "Athan", "athan.mp3");
+        if (!File.Exists(repoCopy)) return;   // a build without the recording: nothing to check
+        Assert.True(AthanPlayer.Bundled);
+        var path = AthanPlayer.Unpack();
+        Assert.NotNull(path);
+        Assert.StartsWith(Path.GetTempPath(), path);   // tests don't save settings, so it goes to temp
+        Assert.Equal(File.ReadAllBytes(repoCopy), File.ReadAllBytes(path!));
+    }
 }

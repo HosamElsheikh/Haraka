@@ -190,8 +190,11 @@ Tray menu → **Prayer times and azkar**.
   Asr uses the standard shadow length. Always compare with your local mosque or Awqaf calendar.
 - **Athan** at each prayer time: a small card in the corner and the sound (switch it off, or per prayer, in the menu). It is
   announced once per prayer, only when the app is running at that time. "Stop athan" ends it.
-  **No athan recording is bundled**: choose your own (mp3 / wav / wma / m4a) with "Choose athan recording…", or drop a file
-  named `athan.mp3` (or `.wav`) in `%APPDATA%\Haraka`. Until then a soft bell chime plays instead.
+  **The athan recording (Omar Hisham Al Arabi) is built into the exe** from `src/Haraka/Athan/athan.mp3` and unpacked to
+  `%APPDATA%\Haraka\athan.mp3` the first time, so a new PC has it straight away. A recording you choose with "Choose athan
+  recording…" (mp3 / wav / wma / m4a) still comes first. The recording isn't ours to share: it's in this repo only because
+  the repo is private. Delete `Athan/athan.mp3` before making the code public or giving the exe to anyone (the build then
+  leaves it out, and a soft bell chime plays until a recording is chosen).
   **In a meeting** (or while paused) the athan plays quietly and only its opening "الله أكبر الله أكبر": the first 10
   seconds at 25% volume, fading out. Tune both under "Athan in meetings" (each choice plays a test).
   `Haraka.exe --athan-check out.txt` checks your recording without playing it.
