@@ -71,8 +71,8 @@ public sealed class ProgressionTests : IDisposable
         Ladders.State(antirot, s).Dose = 2;
         Assert.Contains("band", Ladders.Preview(antirot, s, Feel.ReallyEasy), StringComparison.OrdinalIgnoreCase);
 
-        s.Gear = Gear.Band;
-        Assert.Contains(Ladders.Available(antirot, s.Gear), a => a.Ex.Name == "Banded Pallof press");
+        s.Training.Gear = Gear.Band;
+        Assert.Contains(Ladders.Available(antirot, s.Training.Gear), a => a.Ex.Name == "Banded Pallof press");
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class ProgressionTests : IDisposable
     [Fact]
     public void Nordic_curls_only_in_the_end_of_day_workout_and_not_two_days_running()
     {
-        var s = new Settings { Gear = Gear.FootAnchor };
+        var s = new Settings { Training = { Gear = Gear.FootAnchor } };
         var hinge = Ladders.Get("hinge");
         Ladders.SetLevel(hinge, s, Array.IndexOf(hinge.StepNames, "Nordic curls"));
 
@@ -129,7 +129,7 @@ public sealed class ProgressionTests : IDisposable
         foreach (var kind in Enum.GetValues<BreakKind>())
             for (int round = 0; round < 8; round++)
             {
-                var plan = Planner.Plan(round, kind, new Settings { Gear = gear });
+                var plan = Planner.Plan(round, kind, new Settings { Training = { Gear = gear } });
                 Assert.True(plan.Count >= 2, $"{kind} round {round}: only {plan.Count} exercises");
                 Assert.All(plan, p => Assert.Equal(Gear.None, p.Ex.Needs & ~gear));
             }

@@ -32,14 +32,14 @@ public sealed class TrayApp : ApplicationContext
     public TrayApp()
     {
         if (!Settings.DisableSaving) AutoStart.MigrateFromStandUp();   // renamed from StandUp: keep starting with Windows
-        bool firstRun = !_s.FirstRunDone;
+        bool firstRun = !_s.App.FirstRunDone;
         if (firstRun)
         {
             AutoStart.Set(true);
-            _s.FirstRunDone = true;
+            _s.App.FirstRunDone = true;
             _s.Save();
         }
-        Sounds.Theme = Sounds.Themes.Contains(_s.SoundTheme) ? _s.SoundTheme : Sounds.DefaultTheme;
+        Sounds.Theme = Sounds.Themes.Contains(_s.App.SoundTheme) ? _s.App.SoundTheme : Sounds.DefaultTheme;
 
         _icon = AppIcon.Create();
         _tray = new NotifyIcon { Icon = _icon, Visible = true, Text = "Haraka" };
@@ -75,10 +75,11 @@ public sealed class TrayApp : ApplicationContext
         foreach (var f in new IFeature[] { _breaks, _day, _water, _prayer, _azkar }) f.AddMenu(menu);
         menu.Separator(MenuBuilder.Gear);
         menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice("Workday starts at", new[] { 7 * 60, 7 * 60 + 30, 8 * 60, 8 * 60 + 30, 9 * 60, 9 * 60 + 30, 10 * 60 },
-            MenuHelpers.Clock, () => _s.WorkStartMinutes, v => { _s.WorkStartMinutes = v; _s.Save(); UpdateStatus(); }));
+            MenuHelpers.Clock, () => _s.Workday.StartMinutes, v => { _s.Workday.StartMinutes = v; _s.Save(); UpdateStatus(); }));
         menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice("Workday ends at", new[] { 15 * 60 + 30, 16 * 60, 16 * 60 + 30, 17 * 60, 17 * 60 + 30, 18 * 60 },
-            MenuHelpers.Clock, () => _s.WorkEndMinutes, v => { _s.WorkEndMinutes = v; _s.Save(); UpdateStatus(); }));
+            MenuHelpers.Clock, () => _s.Workday.EndMinutes, v => { _s.Workday.EndMinutes = v; _s.Save(); UpdateStatus(); }));
         menu.Add(MenuBuilder.App, SoundMenu());
+        menu.Add(MenuBuilder.App, ShareMenu());
         _autoStart.Click += (_, _) => { AutoStart.Set(!AutoStart.IsEnabled); _autoStart.Checked = AutoStart.IsEnabled; };
         menu.Add(MenuBuilder.App, _autoStart);
         menu.Separator(MenuBuilder.App);
@@ -101,7 +102,7 @@ public sealed class TrayApp : ApplicationContext
 
         if (firstRun)
             Notify("Haraka is running",
-                $"I'll remind you to move every {_s.SitMinutes} minutes and start with Windows. Right-click the tray icon for options.");
+                $"I'll remind you to move every {_s.Breaks.SitMinutes} minutes and start with Windows. Right-click the tray icon for options.");
     }
 
     void Notify(string title, string text) => _tray.ShowBalloonTip(4000, title, text, ToolTipIcon.Info);
@@ -114,8 +115,8 @@ public sealed class TrayApp : ApplicationContext
         var now = DateTime.Now;
         bool paused = _pausedUntil != null;
         bool workday = WorkWeek.IsWorkday(_s, now);
-        bool closed = _s.DayClosedDate == now.ToString("yyyy-MM-dd");
-        bool ramadan = Ramadan.IsRamadan(now, _s.RamadanMode);
+        bool closed = _s.State.DayClosedDate == now.ToString("yyyy-MM-dd");
+        bool ramadan = Ramadan.IsRamadan(now, _s.Routine.RamadanMode);
         var prayers = _prayer.TodayTimes();
         bool meeting = Meetings.InMeeting;
         // Cards wait for a break that's about to start (e.g. the 4 PM workout): they come after it.
@@ -149,7 +150,7 @@ public sealed class TrayApp : ApplicationContext
     {
         History.Today(_s).WaterMl = _water.MlToday;
         History.Save();   // at most every few minutes
-        var m = _last ?? new Moment(DateTime.Now, TimeSpan.Zero, WorkWeek.IsWorkday(_s, DateTime.Now), _s.DayClosedDate == DateTime.Now.ToString("yyyy-MM-dd"),
+        var m = _last ?? new Moment(DateTime.Now, TimeSpan.Zero, WorkWeek.IsWorkday(_s, DateTime.Now), _s.State.DayClosedDate == DateTime.Now.ToString("yyyy-MM-dd"),
             _pausedUntil != null, false, false, DateTime.MinValue, false, false, false, _prayer.TodayTimes(), null, _breaks.IsOpen, false);
         string line = _pausedUntil is DateTime u ? $"Paused until {u.ToLocalTime():t}" : _breaks.Line(m);
         var parts = new List<string> { line };
@@ -160,6 +161,37 @@ public sealed class TrayApp : ApplicationContext
         _tray.Text = tip.Length > 120 ? tip[..120] : tip;
     }
 
+    /// <summary>Share your setup with a friend: preferences only (never your location, calendar link, levels or history).</summary>
+    ToolStripMenuItem ShareMenu()
+    {
+        var root = new ToolStripMenuItem("Share settings");
+        root.DropDownItems.Add(new ToolStripMenuItem("Export my settings…", null, (_, _) =>
+        {
+            using var dlg = new SaveFileDialog { Title = "Export Haraka settings", Filter = "Haraka settings|*.json", FileName = "haraka-settings.json" };
+            if (dlg.ShowDialog() != DialogResult.OK) return;
+            File.WriteAllText(dlg.FileName, _s.Export());
+            Notify("Settings exported", "Only your preferences: no location, calendar link, levels or history.");
+        }));
+        root.DropDownItems.Add(new ToolStripMenuItem("Import settings…", null, (_, _) =>
+        {
+            using var dlg = new OpenFileDialog { Title = "Import Haraka settings", Filter = "Haraka settings|*.json" };
+            if (dlg.ShowDialog() != DialogResult.OK) return;
+            if (!_s.Import(File.ReadAllText(dlg.FileName)))
+            {
+                Notify("Not imported", "That file isn't a Haraka settings export.");
+                return;
+            }
+            _s.Save();
+            Sounds.Theme = Sounds.Themes.Contains(_s.App.SoundTheme) ? _s.App.SoundTheme : Sounds.DefaultTheme;
+            _breaks.ResetSitTimer();
+            UpdateStatus();
+            Notify("Settings imported", "Your location, calendar, levels and history were kept.");
+        }));
+        root.DropDownItems.Add(new ToolStripSeparator());
+        root.DropDownItems.Add(MenuHelpers.Info("Preferences only: never your location, calendar link, levels or history"));
+        return root;
+    }
+
     ToolStripMenuItem SoundMenu()
     {
         var root = new ToolStripMenuItem("Notification sound");
@@ -168,7 +200,7 @@ public sealed class TrayApp : ApplicationContext
             var item = new ToolStripMenuItem(theme == Sounds.DefaultTheme ? $"{theme} (default)" : theme) { Tag = theme };
             item.Click += (_, _) =>
             {
-                Sounds.Theme = _s.SoundTheme = theme;
+                Sounds.Theme = _s.App.SoundTheme = theme;
                 _s.Save();
                 Sounds.Play(SoundCue.BreakStart);   // preview the choice
             };

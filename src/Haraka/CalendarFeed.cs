@@ -28,7 +28,7 @@ public sealed class CalendarFeed
 
     public CalendarFeed(Settings s) => _s = s;
 
-    public bool Configured => _s.CalendarUrl.Trim().Length > 0;
+    public bool Configured => _s.Routine.CalendarUrl.Trim().Length > 0;
     public string Status { get; private set; } = "No calendar link set";
     public IReadOnlyList<BusyBlock> Blocks => _blocks;
     public event Action? Changed;
@@ -48,7 +48,7 @@ public sealed class CalendarFeed
         _lastTry = DateTime.Now;
         try
         {
-            string url = _s.CalendarUrl.Trim();
+            string url = _s.Routine.CalendarUrl.Trim();
             if (url.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url["webcal://".Length..];
             string ics = await Http.GetStringAsync(url);
             if (!ics.Contains("BEGIN:VCALENDAR", StringComparison.Ordinal)) { Status = "Couldn't read the calendar (not an ICS link?)"; return; }

@@ -15,8 +15,8 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--plan")
         {
             // Optional 3rd arg: equipment flags as an int (Gear), e.g. 1 = band, 3 = band + pull-up bar.
-            var probe = new Settings { Gear = args.Length >= 3 && int.TryParse(args[2], out var gearBits) ? (Gear)gearBits : Gear.None };
-            var lines = new List<string> { $"Equipment: {GearInfo.Describe(probe.Gear)}" };
+            var probe = new Settings { Training = { Gear = args.Length >= 3 && int.TryParse(args[2], out var gearBits) ? (Gear)gearBits : Gear.None } };
+            var lines = new List<string> { $"Equipment: {GearInfo.Describe(probe.Training.Gear)}" };
             var missing = Ladders.All.SelectMany(l => l.StepNames).Where(n => Ladders.Find(n) is null).ToList();
             if (missing.Count > 0) lines.Add("MISSING exercises: " + string.Join(", ", missing));
             foreach (var kind in Enum.GetValues<BreakKind>())
@@ -75,6 +75,13 @@ internal static class Program
             var app = new TrayApp();
             try { File.WriteAllLines(args[1], app.Smoke()); }
             finally { app.ExitThread(); }
+            return;
+        }
+        // Haraka.exe --settings-upgrade <in.json> <out.json>  → reads a settings file of any version, writes it upgraded (input untouched).
+        if (args.Length >= 3 && args[0] == "--settings-upgrade")
+        {
+            var upgraded = Settings.Parse(File.ReadAllText(args[1]), out _);
+            File.WriteAllText(args[2], System.Text.Json.JsonSerializer.Serialize(upgraded, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
             return;
         }
         // Haraka.exe --athan-check <file>  → opens your athan recording (without playing it) and reports its length and volume control.

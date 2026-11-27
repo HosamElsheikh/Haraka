@@ -16,14 +16,14 @@ public static class WorkWeek
     /// <summary>From the country of your location (or, until that's known, Windows' region setting).</summary>
     public static int Auto(Settings s)
     {
-        string place = s.WaterPlace;
+        string place = s.Location.Place;
         string country = place.Contains(',') ? place[(place.LastIndexOf(',') + 1)..].Trim() : place.Trim();
         if (country.Length > 0) return FriSatCountries.Contains(country) ? SunToThu : MonToFri;
         try { return FriSatRegions.Contains(RegionInfo.CurrentRegion.TwoLetterISORegionName) ? SunToThu : MonToFri; }
         catch { return MonToFri; }
     }
 
-    public static int Mask(Settings s) => s.WorkDays >= 0 ? s.WorkDays : Auto(s);
+    public static int Mask(Settings s) => s.Workday.Days >= 0 ? s.Workday.Days : Auto(s);
     public static bool IsWorkday(Settings s, DateTime day) => (Mask(s) & (1 << (int)day.DayOfWeek)) != 0;
 }
 
@@ -110,7 +110,7 @@ public sealed class DayCoach : IFeature
     /// <summary>"Done for today": no more exercise, water or routine reminders today (prayer and azkar continue).</summary>
     public void CloseDay()
     {
-        _s.DayClosedDate = TodayString;
+        _s.State.DayClosedDate = TodayString;
         _s.Save();
         _attention.ClearNonUrgent();
         History.Today(_s).WaterMl = _water.MlToday;
@@ -120,7 +120,7 @@ public sealed class DayCoach : IFeature
 
     public void ReopenDay()
     {
-        _s.DayClosedDate = "";
+        _s.State.DayClosedDate = "";
         _s.Save();
         _breaks.ResetSitTimer();
         Changed?.Invoke();
@@ -150,7 +150,7 @@ public sealed class DayCoach : IFeature
                     "", new[] { "OK" }, InfoToast.Crescent, autoCloseSeconds: 60), Priority.Important, _ => { });
                 return;
             }
-            if (m.Workday && !_iftarWorkoutShown && _s.FinisherDate != _day && now >= p.Maghrib.AddMinutes(90) && now < p.Maghrib.AddHours(4)
+            if (m.Workday && !_iftarWorkoutShown && _s.State.FinisherDate != _day && now >= p.Maghrib.AddMinutes(90) && now < p.Maghrib.AddHours(4)
                 && _attention.May(Priority.Important, m))
             {
                 _iftarWorkoutShown = true;
@@ -167,7 +167,7 @@ public sealed class DayCoach : IFeature
         // ----- In a meeting: only the "stand while you listen" suggestion -----
         if (m.Meeting)
         {
-            if (_s.StandOnCalls && !m.CameraOn && m.MeetingStarted != _audioCallFor && now - m.MeetingStarted >= TimeSpan.FromMinutes(3)
+            if (_s.Routine.StandOnCalls && !m.CameraOn && m.MeetingStarted != _audioCallFor && now - m.MeetingStarted >= TimeSpan.FromMinutes(3)
                 && _attention.May(Priority.Ambient, m, meetingCard: true))
             {
                 _audioCallFor = m.MeetingStarted;
@@ -197,16 +197,16 @@ public sealed class DayCoach : IFeature
         }
 
         // ----- End of the workday -----
-        if (_s.WrapUp && !_wrapShown && nowMin >= _s.WorkEndMinutes && nowMin < _s.WorkEndMinutes + 240 && _attention.May(Priority.Important, m))
+        if (_s.Routine.WrapUp && !_wrapShown && nowMin >= _s.Workday.EndMinutes && nowMin < _s.Workday.EndMinutes + 240 && _attention.May(Priority.Important, m))
         {
             _wrapShown = true;
             ShowWrapUp(m);
             return;
         }
-        if (_s.WrapUp && _wrapShown && _nextStop is DateTime stopAt && now >= stopAt && _stopNudges < 3 && _attention.May(Priority.Important, m))
+        if (_s.Routine.WrapUp && _wrapShown && _nextStop is DateTime stopAt && now >= stopAt && _stopNudges < 3 && _attention.May(Priority.Important, m))
         {
             _stopNudges++;
-            int over = Math.Max(1, nowMin - _s.WorkEndMinutes);
+            int over = Math.Max(1, nowMin - _s.Workday.EndMinutes);
             Show(new InfoToast(InfoToast.Dawn, "Still working?",
                 $"You're {Duration(over)} past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.",
                 "", new[] { "Wrapping up", "15 more min" }, InfoToast.SunsetArt, autoCloseSeconds: 90), Priority.Important,
@@ -219,7 +219,7 @@ public sealed class DayCoach : IFeature
         }
 
         // ----- Lunch, and a short walk after it -----
-        if (!m.Ramadan && _s.LunchMinutes >= 0 && !_lunchDone && _lunchAsks < 3 && nowMin >= _s.LunchMinutes && nowMin < _s.LunchMinutes + 120
+        if (!m.Ramadan && _s.Workday.LunchMinutes >= 0 && !_lunchDone && _lunchAsks < 3 && nowMin >= _s.Workday.LunchMinutes && nowMin < _s.Workday.LunchMinutes + 120
             && now >= _lunchNext && _attention.May(Priority.Important, m))
         {
             _lunchAsks++;
@@ -259,8 +259,8 @@ public sealed class DayCoach : IFeature
         }
 
         // ----- Small nudges: only when the corner is clear and no break is about to start -----
-        if (_s.DeskCheck && _s.DeskCheckWeek != Iso(now) && now >= _deskNext
-            && nowMin >= _s.WorkStartMinutes + 60 && nowMin < _s.WorkEndMinutes - 60 && _attention.May(Priority.Ambient, m))
+        if (_s.Routine.DeskCheck && _s.State.DeskCheckWeek != Iso(now) && now >= _deskNext
+            && nowMin >= _s.Workday.StartMinutes + 60 && nowMin < _s.Workday.EndMinutes - 60 && _attention.May(Priority.Ambient, m))
         {
             Show(new InfoToast(InfoToast.Mint, "Weekly desk check",
                 "Top of the screen at eye level, about an arm's length away. Elbows near 90°, wrists straight. Feet flat, lower back supported. " +
@@ -268,13 +268,13 @@ public sealed class DayCoach : IFeature
                 "", new[] { "All good", "Later" }, InfoToast.MonitorArt, autoCloseSeconds: 90, height: 196), Priority.Ambient,
                 a =>
                 {
-                    if (a == 0) { _s.DeskCheckWeek = Iso(DateTime.Now); _s.Save(); }
+                    if (a == 0) { _s.State.DeskCheckWeek = Iso(DateTime.Now); _s.Save(); }
                     else _deskNext = DateTime.Now.AddHours(a == 1 ? 2 : 1);
                 });
             return;
         }
 
-        if (_s.EyeRest && now - _eyeSince >= EyeInterval && _breaks.Remaining > TimeSpan.FromMinutes(3) && _attention.May(Priority.Ambient, m))
+        if (_s.Routine.EyeRest && now - _eyeSince >= EyeInterval && _breaks.Remaining > TimeSpan.FromMinutes(3) && _attention.May(Priority.Ambient, m))
         {
             _eyeSince = now;
             History.Today(_s).EyeRests++;
@@ -333,7 +333,7 @@ public sealed class DayCoach : IFeature
         const char nb = ' ';   // keeps a number and its unit on the same line
         var parts = new List<string> { $"{rec.Breaks}{nb}break{(rec.Breaks == 1 ? "" : "s")}", $"{active}{nb}active{nb}min" };
         int target = _water.TargetMl;
-        if (!m.Ramadan && _s.WaterEnabled && target > 0) parts.Add($"water {rec.WaterMl / 1000.0:0.0}{nb}of{nb}{target / 1000.0:0.0}{nb}L");
+        if (!m.Ramadan && _s.Water.Enabled && target > 0) parts.Add($"water {rec.WaterMl / 1000.0:0.0}{nb}of{nb}{target / 1000.0:0.0}{nb}L");
         parts.Add(rec.Workout ? "workout done" : "no workout");
         string body = string.Join(" · ", parts) + ".";
 
@@ -388,25 +388,25 @@ public sealed class DayCoach : IFeature
         // Workdays
         var days = new ToolStripMenuItem("Workdays");
         var auto = new ToolStripMenuItem("Automatic (from your country)");
-        auto.Click += (_, _) => { _s.WorkDays = -1; _s.Save(); Changed?.Invoke(); };
+        auto.Click += (_, _) => { _s.Workday.Days = -1; _s.Save(); Changed?.Invoke(); };
         days.DropDownItems.Add(auto);
         days.DropDownItems.Add(new ToolStripSeparator());
         foreach (var d in new[] { DayOfWeek.Saturday, DayOfWeek.Sunday, DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday })
         {
             var i = new ToolStripMenuItem(CultureInfo.CurrentCulture.DateTimeFormat.GetDayName(d)) { Tag = d };
-            i.Click += (_, _) => { _s.WorkDays = WorkWeek.Mask(_s) ^ (1 << (int)d); _s.Save(); Changed?.Invoke(); };
+            i.Click += (_, _) => { _s.Workday.Days = WorkWeek.Mask(_s) ^ (1 << (int)d); _s.Save(); Changed?.Invoke(); };
             days.DropDownItems.Add(i);
         }
         days.DropDownOpening += (_, _) =>
         {
-            auto.Checked = _s.WorkDays < 0;
+            auto.Checked = _s.Workday.Days < 0;
             int mask = WorkWeek.Mask(_s);
             foreach (var i in days.DropDownItems.OfType<ToolStripMenuItem>())
                 if (i.Tag is DayOfWeek d) i.Checked = (mask & (1 << (int)d)) != 0;
         };
 
         var lunch = MenuHelpers.Choice("Lunch reminder", new[] { -1, 12 * 60, 12 * 60 + 30, 13 * 60, 13 * 60 + 30, 14 * 60, 14 * 60 + 30, 15 * 60 },
-            v => v < 0 ? "Off" : MenuHelpers.Clock(v), () => _s.LunchMinutes, v => { _s.LunchMinutes = v; _s.Save(); });
+            v => v < 0 ? "Off" : MenuHelpers.Clock(v), () => _s.Workday.LunchMinutes, v => { _s.Workday.LunchMinutes = v; _s.Save(); });
 
         // Ramadan
         var ramadan = new ToolStripMenuItem("Ramadan mode");
@@ -416,7 +416,7 @@ public sealed class DayCoach : IFeature
         foreach (var (mode, label) in new[] { ("Auto", "Automatic (Umm al-Qura calendar)"), ("On", "On (e.g. Ramadan started a day earlier here)"), ("Off", "Off") })
         {
             var i = new ToolStripMenuItem(label) { Tag = mode };
-            i.Click += (_, _) => { _s.RamadanMode = mode; _s.Save(); Changed?.Invoke(); };
+            i.Click += (_, _) => { _s.Routine.RamadanMode = mode; _s.Save(); Changed?.Invoke(); };
             ramadan.DropDownItems.Add(i);
         }
         ramadan.DropDownItems.Add(new ToolStripSeparator());
@@ -424,9 +424,9 @@ public sealed class DayCoach : IFeature
         ramadan.DropDownItems.Add(MenuHelpers.Info("the workout after iftar, no lunch reminder"));
         ramadan.DropDownOpening += (_, _) =>
         {
-            ramadanNow.Text = Ramadan.IsRamadan(DateTime.Now, _s.RamadanMode) ? "It's Ramadan: Ramadan mode is on today" : "Not Ramadan today";
+            ramadanNow.Text = Ramadan.IsRamadan(DateTime.Now, _s.Routine.RamadanMode) ? "It's Ramadan: Ramadan mode is on today" : "Not Ramadan today";
             foreach (var i in ramadan.DropDownItems.OfType<ToolStripMenuItem>())
-                if (i.Tag is string md) i.Checked = md == _s.RamadanMode;
+                if (i.Tag is string md) i.Checked = md == _s.Routine.RamadanMode;
         };
 
         // Calendar
@@ -434,9 +434,9 @@ public sealed class DayCoach : IFeature
         var calStatus = MenuHelpers.Info();
         var setLink = new ToolStripMenuItem("Set calendar link…", null, async (_, _) =>
         {
-            using var dlg = new LinkPrompt(_s.CalendarUrl);
+            using var dlg = new LinkPrompt(_s.Routine.CalendarUrl);
             if (dlg.ShowDialog() != DialogResult.OK) return;
-            _s.CalendarUrl = dlg.Link;
+            _s.Routine.CalendarUrl = dlg.Link;
             _s.Save();
             await _calendar.RefreshAsync();
             _notify("Calendar", _calendar.Status);
@@ -448,7 +448,7 @@ public sealed class DayCoach : IFeature
         });
         var remove = new ToolStripMenuItem("Remove calendar link", null, async (_, _) =>
         {
-            _s.CalendarUrl = "";
+            _s.Routine.CalendarUrl = "";
             _s.Save();
             await _calendar.RefreshAsync();
         });
@@ -464,17 +464,17 @@ public sealed class DayCoach : IFeature
         };
 
         var closeDay = new ToolStripMenuItem("Done for today");
-        closeDay.Click += (_, _) => { if (_s.DayClosedDate == TodayString) ReopenDay(); else CloseDay(); };
+        closeDay.Click += (_, _) => { if (_s.State.DayClosedDate == TodayString) ReopenDay(); else CloseDay(); };
         root.DropDownOpening += (_, _) =>
-            closeDay.Text = _s.DayClosedDate == TodayString ? "Resume today's reminders" : "Done for today (stop reminders until tomorrow)";
+            closeDay.Text = _s.State.DayClosedDate == TodayString ? "Resume today's reminders" : "Done for today (stop reminders until tomorrow)";
 
         root.DropDownItems.AddRange(new ToolStripItem[]
         {
             days, lunch,
-            Toggle("Eye rest every 20 minutes (20-20-20)", () => _s.EyeRest, v => _s.EyeRest = v),
-            Toggle("Stand up on audio-only calls", () => _s.StandOnCalls, v => _s.StandOnCalls = v),
-            Toggle("Weekly desk check", () => _s.DeskCheck, v => _s.DeskCheck = v),
-            Toggle("End-of-day wrap-up", () => _s.WrapUp, v => _s.WrapUp = v),
+            Toggle("Eye rest every 20 minutes (20-20-20)", () => _s.Routine.EyeRest, v => _s.Routine.EyeRest = v),
+            Toggle("Stand up on audio-only calls", () => _s.Routine.StandOnCalls, v => _s.Routine.StandOnCalls = v),
+            Toggle("Weekly desk check", () => _s.Routine.DeskCheck, v => _s.Routine.DeskCheck = v),
+            Toggle("End-of-day wrap-up", () => _s.Routine.WrapUp, v => _s.Routine.WrapUp = v),
             new ToolStripSeparator(),
             ramadan, calendar,
             new ToolStripSeparator(),

@@ -89,27 +89,27 @@ public sealed class WaterCoach : IFeature
     }
 
     static string Today => DateTime.Now.ToString("yyyy-MM-dd");
-    double WorkHours => Math.Max(1, (_s.WorkEndMinutes - _s.WorkStartMinutes) / 60.0);
+    double WorkHours => Math.Max(1, (_s.Workday.EndMinutes - _s.Workday.StartMinutes) / 60.0);
 
-    public int TargetMl => _s.WaterGoalMlOverride > 0
-        ? _s.WaterGoalMlOverride
-        : Hydration.WorkdayTargetMl(Weather, WorkHours, _s.FinisherDate == Today);
+    public int TargetMl => _s.Water.GoalMlOverride > 0
+        ? _s.Water.GoalMlOverride
+        : Hydration.WorkdayTargetMl(Weather, WorkHours, _s.State.FinisherDate == Today);
 
-    public int MlToday { get { RollDay(); return _s.WaterMl; } }
+    public int MlToday { get { RollDay(); return _s.State.WaterMl; } }
 
     int PerReminder => Hydration.PerReminderMl(TargetMl, WorkHours);
 
     bool InWorkHours(DateTime now)
     {
         int m = now.Hour * 60 + now.Minute;
-        return m >= _s.WorkStartMinutes && m < _s.WorkEndMinutes;
+        return m >= _s.Workday.StartMinutes && m < _s.Workday.EndMinutes;
     }
 
     void RollDay()
     {
-        if (_s.WaterDate == Today) return;
-        _s.WaterDate = Today;
-        _s.WaterMl = 0;
+        if (_s.State.WaterDate == Today) return;
+        _s.State.WaterDate = Today;
+        _s.State.WaterMl = 0;
         _log.Clear();
         _next = _special = null;
         _commuteDone = _tipShown = false;
@@ -134,12 +134,12 @@ public sealed class WaterCoach : IFeature
             _ = RefreshWeatherAsync();
 
         bool active = m.Workday && !m.DayClosed && !m.Fasting;
-        if (!_s.WaterEnabled || _toast is not null || !active || !_attention.May(Priority.Nudge, m, meetingCard: true)) return;
+        if (!_s.Water.Enabled || _toast is not null || !active || !_attention.May(Priority.Nudge, m, meetingCard: true)) return;
         if (idle > TimeSpan.FromMinutes(2)) return;            // you're away; remind when you're back
         int nowMin = now.Hour * 60 + now.Minute;
 
         // One-off reminders first (they may fall just after the workday ends, e.g. after the workout).
-        if (_special is DateTime sp && now >= sp && nowMin < _s.WorkEndMinutes + 60)
+        if (_special is DateTime sp && now >= sp && nowMin < _s.Workday.EndMinutes + 60)
         {
             Show(_specialReason, _specialMl, special: true);
             return;
@@ -149,7 +149,7 @@ public sealed class WaterCoach : IFeature
 
         // On hot days: a glass about 15 minutes before you head out.
         if (!_commuteDone && Weather is not null && Hydration.Band(Hydration.HottestToday(Weather)) >= Hydration.HeatBand.Caution &&
-            nowMin >= _s.WorkEndMinutes - 15)
+            nowMin >= _s.Workday.EndMinutes - 15)
         {
             _commuteDone = true;
             // Skip it if you've just had a drink (e.g. the after-workout glass) or another one-off is still pending.
@@ -182,7 +182,7 @@ public sealed class WaterCoach : IFeature
     public void Log(int ml)
     {
         RollDay();
-        _s.WaterMl += ml;
+        _s.State.WaterMl += ml;
         _log.Add((DateTime.Now, ml));
         _s.Save();
         Changed?.Invoke();
@@ -240,7 +240,7 @@ public sealed class WaterCoach : IFeature
             }
             Changed?.Invoke();
         };
-        if (_s.WaterSound && !_quiet) Sounds.PlayWater();
+        if (_s.Water.Sound && !_quiet) Sounds.PlayWater();
         _toast.Show();
     }
 
@@ -250,21 +250,21 @@ public sealed class WaterCoach : IFeature
         _lastFetchAttempt = DateTime.Now;
         try
         {
-            string key = _s.WaterCity.Trim();
+            string key = _s.Location.City.Trim();
             WeatherService.Place? place;
-            if (_s.WaterPlaceDate == Today && _s.WaterPlaceKey == key && _s.WaterPlace.Length > 0)
-                place = new WeatherService.Place(_s.WaterLat, _s.WaterLon, _s.WaterPlace);   // cached: once a day is plenty
+            if (_s.Location.PlaceDate == Today && _s.Location.PlaceKey == key && _s.Location.Place.Length > 0)
+                place = new WeatherService.Place(_s.Location.Lat, _s.Location.Lon, _s.Location.Place);   // cached: once a day is plenty
             else
             {
                 place = key.Length == 0 ? await WeatherService.LocateByIpAsync() : await WeatherService.GeocodeAsync(key);
                 if (place is not null)
                 {
-                    _s.WaterLat = place.Lat; _s.WaterLon = place.Lon; _s.WaterPlace = place.Name;
-                    _s.WaterPlaceDate = Today; _s.WaterPlaceKey = key;
+                    _s.Location.Lat = place.Lat; _s.Location.Lon = place.Lon; _s.Location.Place = place.Name;
+                    _s.Location.PlaceDate = Today; _s.Location.PlaceKey = key;
                     _s.Save();
                 }
-                else if (_s.WaterPlace.Length > 0 && _s.WaterPlaceKey == key)
-                    place = new WeatherService.Place(_s.WaterLat, _s.WaterLon, _s.WaterPlace);   // offline: last known place
+                else if (_s.Location.Place.Length > 0 && _s.Location.PlaceKey == key)
+                    place = new WeatherService.Place(_s.Location.Lat, _s.Location.Lon, _s.Location.Place);   // offline: last known place
             }
             if (place is null)
             {
@@ -285,7 +285,7 @@ public sealed class WaterCoach : IFeature
 
     public void Close() => _toast?.Close();
 
-    public string? Status(Moment m) => _s.WaterEnabled && !m.Fasting ? $"water {MlToday}/{TargetMl} ml" : null;
+    public string? Status(Moment m) => _s.Water.Enabled && !m.Fasting ? $"water {MlToday}/{TargetMl} ml" : null;
 
     public void AddMenu(MenuBuilder menu)
     {
@@ -297,19 +297,19 @@ public sealed class WaterCoach : IFeature
         var now = new ToolStripMenuItem("Show a water reminder now", null, (_, _) => ShowNow());
         var goal = MenuHelpers.Choice("Daily goal during work", new[] { 0, 1000, 1500, 2000 },
             ml => ml == 0 ? "Automatic (from the weather)" : $"{ml / 1000.0:0.0} L",
-            () => _s.WaterGoalMlOverride, ml => { _s.WaterGoalMlOverride = ml; _s.Save(); Changed?.Invoke(); });
-        var on = new ToolStripMenuItem("Reminders on", null, (_, _) => { _s.WaterEnabled = !_s.WaterEnabled; _s.Save(); Changed?.Invoke(); });
+            () => _s.Water.GoalMlOverride, ml => { _s.Water.GoalMlOverride = ml; _s.Save(); Changed?.Invoke(); });
+        var on = new ToolStripMenuItem("Reminders on", null, (_, _) => { _s.Water.Enabled = !_s.Water.Enabled; _s.Save(); Changed?.Invoke(); });
         var sound = new ToolStripMenuItem("Water sound", null, (_, _) =>
         {
-            _s.WaterSound = !_s.WaterSound;
+            _s.Water.Sound = !_s.Water.Sound;
             _s.Save();
-            if (_s.WaterSound) Sounds.PlayWater();   // preview
+            if (_s.Water.Sound) Sounds.PlayWater();   // preview
         });
         var city = new ToolStripMenuItem("Set my city…", null, async (_, _) =>
         {
-            using var dlg = new CityPrompt(_s.WaterCity);
+            using var dlg = new CityPrompt(_s.Location.City);
             if (dlg.ShowDialog() != DialogResult.OK) return;
-            _s.WaterCity = dlg.City;
+            _s.Location.City = dlg.City;
             _s.Save();
             await RefreshWeatherAsync();
             _notify("Water reminders", "Weather location: " + LocationNote);
@@ -321,12 +321,12 @@ public sealed class WaterCoach : IFeature
         });
         root.DropDownOpening += (_, _) =>
         {
-            info.Text = $"Today: {MlToday} of {TargetMl} ml during work" + (_s.WaterGoalMlOverride > 0 ? " (your goal)" : " (from the weather)");
+            info.Text = $"Today: {MlToday} of {TargetMl} ml during work" + (_s.Water.GoalMlOverride > 0 ? " (your goal)" : " (from the weather)");
             weather.Text = Weather is WeatherNow w
                 ? $"{Math.Round(w.FeelsLikeC)}° feels-like (high {Math.Round(w.TodayMaxFeelsLikeC)}°), {Math.Round(w.HumidityPct)}% humidity · {LocationNote}"
                 : "Weather: " + LocationNote;
-            on.Checked = _s.WaterEnabled;
-            sound.Checked = _s.WaterSound;
+            on.Checked = _s.Water.Enabled;
+            sound.Checked = _s.Water.Sound;
         };
     }
 }

@@ -416,21 +416,21 @@ public sealed class AzkarCoach : IFeature
     public void OnBreakCompleted()
     {
         RollDay();
-        if (!_s.AzkarEnabled) return;
+        if (!_s.Azkar.Enabled) return;
         var soon = DateTime.Now.AddSeconds(4);   // let the break window finish closing first
         // (Ignored three times today = you don't want it today: no more offers.)
-        if (NowMinutes >= _s.AzkarEveningMinutes)
+        if (NowMinutes >= _s.Azkar.EveningMinutes)
         {
-            if (_s.AzkarEveningDate != Today && _eveningIgnored < 3 && (!_eveningDue || _eveningAt > soon)) { _eveningDue = true; _eveningAt = soon; }
+            if (_s.State.AzkarEveningDate != Today && _eveningIgnored < 3 && (!_eveningDue || _eveningAt > soon)) { _eveningDue = true; _eveningAt = soon; }
         }
-        else if (_s.AzkarMorningDate != Today && _morningIgnored < 3 && (!_morningDue || _morningAt > soon)) { _morningDue = true; _morningAt = soon; }
+        else if (_s.State.AzkarMorningDate != Today && _morningIgnored < 3 && (!_morningDue || _morningAt > soon)) { _morningDue = true; _morningAt = soon; }
     }
 
     /// <summary>Days off have no exercise breaks: the morning azkar are offered once you're at the PC (before the evening ones).</summary>
     public void OfferMorningOnDayOff()
     {
         RollDay();
-        if (_s.AzkarEnabled && !_morningDue && _morningIgnored < 3 && _s.AzkarMorningDate != Today && NowMinutes < _s.AzkarEveningMinutes)
+        if (_s.Azkar.Enabled && !_morningDue && _morningIgnored < 3 && _s.State.AzkarMorningDate != Today && NowMinutes < _s.Azkar.EveningMinutes)
         {
             _morningDue = true;
             _morningAt = DateTime.Now;
@@ -446,17 +446,17 @@ public sealed class AzkarCoach : IFeature
         RollDay();
         // No exercise breaks on a day off, so the morning azkar come once you're at the PC instead.
         if (!m.Workday && !m.Paused && !m.BreakOpen && m.Idle < TimeSpan.FromSeconds(60)) OfferMorningOnDayOff();
-        if (!_s.AzkarEnabled || _toast is not null || _reader is not null || !_attention.May(Priority.Important, m)) return;
+        if (!_s.Azkar.Enabled || _toast is not null || _reader is not null || !_attention.May(Priority.Important, m)) return;
         if (m.Idle > TimeSpan.FromMinutes(2)) return;   // you're away; offered again when you're back
 
         var now = DateTime.Now;
-        if (!_eveningDue && _eveningIgnored < 3 && _s.AzkarEveningDate != Today && NowMinutes >= _s.AzkarEveningMinutes)
+        if (!_eveningDue && _eveningIgnored < 3 && _s.State.AzkarEveningDate != Today && NowMinutes >= _s.Azkar.EveningMinutes)
         {
             _eveningDue = true;
             _eveningAt = now;
         }
         if (_eveningDue && now >= _eveningAt) { Offer(morning: false); return; }
-        if (_morningDue && now >= _morningAt && NowMinutes < _s.AzkarEveningMinutes) Offer(morning: true);
+        if (_morningDue && now >= _morningAt && NowMinutes < _s.Azkar.EveningMinutes) Offer(morning: true);
     }
 
     public void ShowNow(bool morning) => OpenReader(morning, manual: true);
@@ -487,8 +487,8 @@ public sealed class AzkarCoach : IFeature
         if (!manual)
         {
             // Opened from the card: counts as read for today, so it isn't offered again.
-            if (morning) { _s.AzkarMorningDate = Today; _morningDue = false; }
-            else { _s.AzkarEveningDate = Today; _eveningDue = false; }
+            if (morning) { _s.State.AzkarMorningDate = Today; _morningDue = false; }
+            else { _s.State.AzkarEveningDate = Today; _eveningDue = false; }
             _s.Save();
         }
         _reader = new AzkarForm(morning);
@@ -499,7 +499,7 @@ public sealed class AzkarCoach : IFeature
             _reader = null;
             if (manual && finished)
             {
-                if (morning) _s.AzkarMorningDate = Today; else _s.AzkarEveningDate = Today;
+                if (morning) _s.State.AzkarMorningDate = Today; else _s.State.AzkarEveningDate = Today;
                 _s.Save();
             }
         };
@@ -514,9 +514,9 @@ public sealed class AzkarCoach : IFeature
     public void AddMenu(MenuBuilder menu)
     {
         var root = menu.Submenu("prayer", "Prayer times and azkar", MenuBuilder.Prayer);
-        var azkarOn = new ToolStripMenuItem("Morning and evening azkar", null, (_, _) => { _s.AzkarEnabled = !_s.AzkarEnabled; _s.Save(); });
+        var azkarOn = new ToolStripMenuItem("Morning and evening azkar", null, (_, _) => { _s.Azkar.Enabled = !_s.Azkar.Enabled; _s.Save(); });
         var evening = MenuHelpers.Choice("Evening azkar from", new[] { 15 * 60, 15 * 60 + 30, 16 * 60, 16 * 60 + 30, 17 * 60 },
-            MenuHelpers.Clock, () => _s.AzkarEveningMinutes, v => { _s.AzkarEveningMinutes = v; _s.AzkarEveningDate = ""; _s.Save(); });
+            MenuHelpers.Clock, () => _s.Azkar.EveningMinutes, v => { _s.Azkar.EveningMinutes = v; _s.State.AzkarEveningDate = ""; _s.Save(); });
         var meeting = MenuHelpers.Info();
         root.DropDownItems.AddRange(new ToolStripItem[]
         {
@@ -527,7 +527,7 @@ public sealed class AzkarCoach : IFeature
         });
         root.DropDownOpening += (_, _) =>
         {
-            azkarOn.Checked = _s.AzkarEnabled;
+            azkarOn.Checked = _s.Azkar.Enabled;
             meeting.Text = Meetings.InMeeting ? "Teams meeting detected: athan is quiet and short, azkar wait" : "No Teams meeting detected";
         };
     }

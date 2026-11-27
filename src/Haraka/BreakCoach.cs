@@ -40,7 +40,7 @@ public sealed class BreakCoach : IFeature, IBreaks
     public bool IsOpen => _break != null;
     public TimeSpan Remaining => _remaining;
     public TimeSpan SinceLastBreak => DateTime.Now - _lastBreakEnd;
-    public int BreaksToday { get { RollStatsDay(); return _s.BreaksToday; } }
+    public int BreaksToday { get { RollStatsDay(); return _s.State.BreaksToday; } }
 
     static string TodayString => DateTime.Now.ToString("yyyy-MM-dd");
 
@@ -49,7 +49,7 @@ public sealed class BreakCoach : IFeature, IBreaks
 
     public void ResetSitTimer()
     {
-        _remaining = TimeSpan.FromMinutes(_s.SitMinutes);
+        _remaining = TimeSpan.FromMinutes(_s.Breaks.SitMinutes);
         _warned = false;
         _lastTick = DateTime.UtcNow;
     }
@@ -67,7 +67,7 @@ public sealed class BreakCoach : IFeature, IBreaks
         // Day off, or "Done for today": no exercise reminders (the tray menu's "Take a break now" still works).
         if (!m.Workday || m.DayClosed) return;
 
-        var awayThreshold = TimeSpan.FromMinutes(_s.AwayResetMinutes);
+        var awayThreshold = TimeSpan.FromMinutes(_s.Breaks.AwayResetMinutes);
         if (elapsed > awayThreshold) _away = true;   // PC was asleep / locked for a while
         if (m.Idle >= awayThreshold && !m.Meeting)   // listening in a meeting without typing isn't being away
         {
@@ -95,7 +95,7 @@ public sealed class BreakCoach : IFeature, IBreaks
         if (!m.Meeting && m.AtDesk && _remaining > TimeSpan.Zero && _remaining <= TimeSpan.FromMinutes(10) && _calendar.Next(m.Now) is BusyBlock nb)
         {
             var untilMeeting = nb.Start - m.Now;
-            var breakLength = TimeSpan.FromMinutes(_s.BreakMinutes);
+            var breakLength = TimeSpan.FromMinutes(_s.Breaks.BreakMinutes);
             if (untilMeeting > breakLength + TimeSpan.FromMinutes(1) && untilMeeting < _remaining + breakLength)
             {
                 Due(null, m);
@@ -149,7 +149,7 @@ public sealed class BreakCoach : IFeature, IBreaks
         _attention.ClearForBreak();   // cards on screen step aside (each asks again later)
         var k = kind ?? KindForNow();
         Sounds.Play(SoundCue.BreakStart);
-        _break = new BreakForm(_s, canSnooze: _snoozes < _s.MaxSnoozes, k);
+        _break = new BreakForm(_s, canSnooze: _snoozes < _s.Breaks.MaxSnoozes, k);
         _attention.Exclusive(_break);
         _break.FormClosed += (_, _) =>
         {
@@ -171,15 +171,15 @@ public sealed class BreakCoach : IFeature, IBreaks
     BreakKind KindForNow()
     {
         if (_ramadanNow) return BreakKind.Day;
-        int now = DateTime.Now.Hour * 60 + DateTime.Now.Minute, end = _s.WorkEndMinutes;
+        int now = DateTime.Now.Hour * 60 + DateTime.Now.Minute, end = _s.Workday.EndMinutes;
         return now >= end - 90 && now < end + 60 ? BreakKind.Strength : BreakKind.Day;
     }
 
     bool FinisherDue(DateTime now, bool ramadan)
     {
-        int min = now.Hour * 60 + now.Minute, end = _s.WorkEndMinutes;
+        int min = now.Hour * 60 + now.Minute, end = _s.Workday.EndMinutes;
         return !ramadan                                   // in Ramadan the workout is offered after iftar instead
-            && _s.FinisherDate != now.ToString("yyyy-MM-dd")
+            && _s.State.FinisherDate != now.ToString("yyyy-MM-dd")
             && min >= end - 30 && min < end + 60          // don't fire at 9 pm if the PC was left on
             && DateTime.Now >= _finisherHoldUntil
             && DateTime.Now - _lastBreakEnd >= TimeSpan.FromMinutes(10);   // not right on top of another break
@@ -191,8 +191,8 @@ public sealed class BreakCoach : IFeature, IBreaks
         var rec = History.Today(_s);
         if (o.Kind == BreakKind.Finisher)
         {
-            if (o.Result == BreakResult.Snoozed) _finisherHoldUntil = DateTime.Now.AddMinutes(_s.SnoozeMinutes);
-            else { _s.FinisherDate = TodayString; _s.Save(); }   // done or skipped: don't ask again today
+            if (o.Result == BreakResult.Snoozed) _finisherHoldUntil = DateTime.Now.AddMinutes(_s.Breaks.SnoozeMinutes);
+            else { _s.State.FinisherDate = TodayString; _s.Save(); }   // done or skipped: don't ask again today
             if (o.Result == BreakResult.Completed) rec.Workout = true;
         }
         switch (o.Result)
@@ -200,7 +200,7 @@ public sealed class BreakCoach : IFeature, IBreaks
             case BreakResult.Completed:
                 _snoozes = 0;
                 RollStatsDay();
-                _s.BreaksToday++;
+                _s.State.BreaksToday++;
                 _s.Save();
                 ResetSitTimer();
                 rec.Breaks++;
@@ -213,7 +213,7 @@ public sealed class BreakCoach : IFeature, IBreaks
                 break;
             case BreakResult.Snoozed:
                 _snoozes++;
-                _remaining = TimeSpan.FromMinutes(_s.SnoozeMinutes);
+                _remaining = TimeSpan.FromMinutes(_s.Breaks.SnoozeMinutes);
                 _warned = true;
                 _lastTick = DateTime.UtcNow;
                 break;
@@ -228,7 +228,7 @@ public sealed class BreakCoach : IFeature, IBreaks
     {
         _snoozes = 0;
         ResetSitTimer();
-        _nextMini = DateTime.Now.AddMinutes(_s.SitMinutes);
+        _nextMini = DateTime.Now.AddMinutes(_s.Breaks.SitMinutes);
         History.Today(_s).StandUps++;
         History.Save(force: true);
         Stood?.Invoke();
@@ -237,9 +237,9 @@ public sealed class BreakCoach : IFeature, IBreaks
 
     void RollStatsDay()
     {
-        if (_s.StatsDate == TodayString) return;
-        _s.StatsDate = TodayString;
-        _s.BreaksToday = 0;
+        if (_s.State.StatsDate == TodayString) return;
+        _s.State.StatsDate = TodayString;
+        _s.State.BreaksToday = 0;
         _s.Save();
     }
 
@@ -265,9 +265,9 @@ public sealed class BreakCoach : IFeature, IBreaks
         menu.Add(MenuBuilder.Gear, GearMenu());
         string Minutes(int v, int recommended) => v == recommended ? $"{v} min (recommended)" : $"{v} min";
         menu.Add(MenuBuilder.Timing, MenuHelpers.Choice("Sit interval", new[] { 25, 30, 45, 60 }, v => Minutes(v, 30),
-            () => _s.SitMinutes, v => { _s.SitMinutes = v; _s.Save(); ResetSitTimer(); Changed?.Invoke(); }));
+            () => _s.Breaks.SitMinutes, v => { _s.Breaks.SitMinutes = v; _s.Save(); ResetSitTimer(); Changed?.Invoke(); }));
         menu.Add(MenuBuilder.Timing, MenuHelpers.Choice("Break length", new[] { 2, 3, 5 }, v => Minutes(v, 3),
-            () => _s.BreakMinutes, v => { _s.BreakMinutes = v; _s.Save(); Changed?.Invoke(); }));
+            () => _s.Breaks.BreakMinutes, v => { _s.Breaks.BreakMinutes = v; _s.Save(); Changed?.Invoke(); }));
     }
 
     /// <summary>
@@ -288,18 +288,18 @@ public sealed class BreakCoach : IFeature, IBreaks
                 var st = Ladders.State(l, _s);
                 string target = Ladders.Target(l, cur.Value.Ex, st.Dose, Ladders.AtCeiling(l, _s, cur.Value.Index));
                 var item = new ToolStripMenuItem($"{l.Family}: {cur.Value.Ex.Name}" + (target.Length > 0 ? $" · {target}" : ""));
-                foreach (var (index, ex) in Ladders.Available(l, _s.Gear))
+                foreach (var (index, ex) in Ladders.Available(l, _s.Training.Gear))
                 {
                     var rung = new ToolStripMenuItem($"{index + 1}. {ex.Name}") { Checked = index == cur.Value.Index };
                     rung.Click += (_, _) => { Ladders.SetLevel(l, _s, index); _s.Save(); };
                     item.DropDownItems.Add(rung);
                 }
-                var locked = l.StepNames.Select((n, i) => (n, i)).Where(x => Ladders.Find(x.n) is Exercise e && (e.Needs & ~_s.Gear) != 0).ToList();
+                var locked = l.StepNames.Select((n, i) => (n, i)).Where(x => Ladders.Find(x.n) is Exercise e && (e.Needs & ~_s.Training.Gear) != 0).ToList();
                 if (locked.Count > 0)
                 {
                     item.DropDownItems.Add(new ToolStripSeparator());
                     foreach (var (n, i) in locked)
-                        item.DropDownItems.Add(MenuHelpers.Info($"{i + 1}. {n} (needs {GearInfo.Describe(Ladders.Find(n)!.Needs & ~_s.Gear)})"));
+                        item.DropDownItems.Add(MenuHelpers.Info($"{i + 1}. {n} (needs {GearInfo.Describe(Ladders.Find(n)!.Needs & ~_s.Training.Gear)})"));
                 }
                 levels.DropDownItems.Add(item);
             }
@@ -318,9 +318,9 @@ public sealed class BreakCoach : IFeature, IBreaks
             var item = new ToolStripMenuItem(name) { Tag = gear, ToolTipText = "Unlocks: " + unlocks, CheckOnClick = false };
             item.Click += (_, _) =>
             {
-                _s.Gear ^= gear;
+                _s.Training.Gear ^= gear;
                 _s.Save();
-                if (_s.Gear.HasFlag(gear)) _notify($"{name}: unlocked", "Now in your workouts: " + unlocks + ".");
+                if (_s.Training.Gear.HasFlag(gear)) _notify($"{name}: unlocked", "Now in your workouts: " + unlocks + ".");
             };
             gearMenu.DropDownItems.Add(item);
         }
@@ -329,7 +329,7 @@ public sealed class BreakCoach : IFeature, IBreaks
         gearMenu.DropDownOpening += (_, _) =>
         {
             foreach (var i in gearMenu.DropDownItems.OfType<ToolStripMenuItem>())
-                if (i.Tag is Gear g) i.Checked = _s.Gear.HasFlag(g);
+                if (i.Tag is Gear g) i.Checked = _s.Training.Gear.HasFlag(g);
         };
         gearMenu.DropDown.ShowItemToolTips = true;
         return gearMenu;

@@ -138,7 +138,7 @@ public static class Ladders
 
     public static LadderState State(Ladder l, Settings s)
     {
-        if (!s.Progress.TryGetValue(l.Id, out var st)) s.Progress[l.Id] = st = new LadderState();
+        if (!s.Training.Progress.TryGetValue(l.Id, out var st)) s.Training.Progress[l.Id] = st = new LadderState();
         return st;
     }
 
@@ -146,7 +146,7 @@ public static class Ladders
     public static (int Index, Exercise Ex)? Current(Ladder l, Settings s)
     {
         Settle(l, s, Today);
-        return Clamp(l, s.Gear, State(l, s));
+        return Clamp(l, s.Training.Gear, State(l, s));
     }
 
     static (int Index, Exercise Ex)? Clamp(Ladder l, Gear have, LadderState st)
@@ -163,7 +163,7 @@ public static class Ladders
     {
         var cur = Current(l, s);
         if (cur is null) return null;
-        var av = Available(l, s.Gear);
+        var av = Available(l, s.Training.Gear);
         int pos = av.FindIndex(a => a.Index == cur.Value.Index);
         return pos > 0 ? av[pos - 1] : cur;
     }
@@ -173,7 +173,7 @@ public static class Ladders
     {
         var cur = Current(l, s);
         if (cur is null) return null;
-        var light = Available(l, s.Gear).Where(a => a.Index <= cur.Value.Index && !a.Ex.Heavy).ToList();
+        var light = Available(l, s.Training.Gear).Where(a => a.Index <= cur.Value.Index && !a.Ex.Heavy).ToList();
         return light.Count > 0 ? light[^1] : null;
     }
 
@@ -195,7 +195,7 @@ public static class Ladders
 
     /// <summary>True when there is no harder rung you can do (top of the ladder, or the next one needs equipment).</summary>
     public static bool AtCeiling(Ladder l, Settings s, int index) =>
-        !Available(l, s.Gear).Any(a => a.Index > index);
+        !Available(l, s.Training.Gear).Any(a => a.Index > index);
 
     // ---------- ratings ----------
 
@@ -217,7 +217,7 @@ public static class Ladders
     {
         var st = State(l, s);
         if (st.Settled || st.Day.Length == 0 || st.Day == today || st.DayFeel < 0) return;
-        Apply(l, s.Gear, st, (Feel)st.DayFeel, st.Day);
+        Apply(l, s.Training.Gear, st, (Feel)st.DayFeel, st.Day);
         st.Settled = true;
     }
 
@@ -275,12 +275,12 @@ public static class Ladders
         // Simulate: record today's rating, then settle it as if tomorrow had come.
         if (st.Day == today && !st.Settled) st.DayFeel = Math.Max(st.DayFeel, (int)feel);
         else { st.Day = today; st.DayFeel = (int)feel; st.Settled = false; }
-        var before = Clamp(l, s.Gear, st);
+        var before = Clamp(l, s.Training.Gear, st);
         if (before is null) return "";
         int beforeDose = st.Dose;
         var after = st.Clone();
-        Apply(l, s.Gear, after, (Feel)after.DayFeel, today);
-        var now = Clamp(l, s.Gear, after)!.Value;
+        Apply(l, s.Training.Gear, after, (Feel)after.DayFeel, today);
+        var now = Clamp(l, s.Training.Gear, after)!.Value;
         bool ceiling = AtCeiling(l, s, now.Index);
 
         if (now.Index > before.Value.Index) return $"Next time: {now.Ex.Name} ↑";
@@ -293,7 +293,7 @@ public static class Ladders
 
         // Good day, no change yet.
         bool topDose = after.Dose >= l.Doses - 1;
-        if (topDose && ceiling) return MaxedOutHint(l, s.Gear);
+        if (topDose && ceiling) return MaxedOutHint(l, s.Training.Gear);
         int left = Math.Max(1, l.GoodDaysToAdvance - after.Good);
         if (topDose && after.Good >= l.GoodDaysToAdvance)
             return "Ready for the next step: it unlocks in a day or two.";
@@ -375,7 +375,7 @@ public static class Planner
     /// </summary>
     public static List<Planned> Plan(int round, BreakKind kind, Settings s)
     {
-        var have = s.Gear;
+        var have = s.Training.Gear;
         var lowBack = OfCategory(Category.LowerBack, have);
         var hams = OfCategory(Category.Hamstring, have);
         var plan = new List<Planned>();

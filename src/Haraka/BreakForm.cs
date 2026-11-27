@@ -60,7 +60,7 @@ public sealed class BreakForm : Form
     public BreakForm(Settings settings, bool canSnooze, BreakKind kind)
     {
         _k = DeviceDpi / 96f;
-        _sitMinutes = settings.SitMinutes;
+        _sitMinutes = settings.Breaks.SitMinutes;
         _settings = settings;
         _kind = kind;
         Icon = AppIcon.Shared;
@@ -81,7 +81,7 @@ public sealed class BreakForm : Form
         _fButton = new Font("Segoe UI Semibold", 14 * _k, GraphicsUnit.Pixel);
 
         _next = MakeButton("Next  ›", primary: false);
-        _snooze = MakeButton($"Snooze {settings.SnoozeMinutes} min", primary: false);
+        _snooze = MakeButton($"Snooze {settings.Breaks.SnoozeMinutes} min", primary: false);
         _skip = MakeButton("Skip break", primary: false);
         _done = MakeButton("Back to work", primary: true);
         _snooze.Enabled = canSnooze;
@@ -108,7 +108,7 @@ public sealed class BreakForm : Form
     {
         Settings.DisableSaving = true;
         Directory.CreateDirectory(dir);
-        var s = new Settings { NextExerciseIndex = 1 };
+        var s = new Settings { State = { NextExerciseIndex = 1 } };
         using var f = new BreakForm(s, canSnooze: true, kind);
         _ = f.Handle;   // create the window (never shown) so controls can render
         void Shot(string name)
@@ -136,10 +136,10 @@ public sealed class BreakForm : Form
 
     void BuildSteps(Settings s)
     {
-        int total = Math.Max(60, s.BreakMinutes * 60);
+        int total = Math.Max(60, s.Breaks.BreakMinutes * 60);
         int used = 0;
         // Every picked exercise is done, even if that runs a little past the break length; the walk takes what's left.
-        foreach (var p in Planner.Plan(s.NextExerciseIndex, _kind, s))
+        foreach (var p in Planner.Plan(s.State.NextExerciseIndex, _kind, s))
         {
             var ex = p.Ex;
             string title = p.Ladder is not null && !p.Rate ? $"{ex.Name} (warm-up)" : ex.Name;
@@ -161,7 +161,7 @@ public sealed class BreakForm : Form
             }
         }
         // Every break gets the next mix.
-        s.NextExerciseIndex = (s.NextExerciseIndex + 1) % 100_000;
+        s.State.NextExerciseIndex = (s.State.NextExerciseIndex + 1) % 100_000;
         s.Save();
 
         // The end-of-day workout finishes with its cool-down stretches; no walk tacked on.

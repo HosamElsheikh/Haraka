@@ -2,20 +2,20 @@ namespace Haraka.Tests;
 
 public sealed class WorkWeekTests
 {
-    [Fact] public void Egypt_works_Sunday_to_Thursday() => Assert.Equal(WorkWeek.SunToThu, WorkWeek.Mask(new Settings { WaterPlace = "Cairo, Egypt" }));
-    [Fact] public void Germany_works_Monday_to_Friday() => Assert.Equal(WorkWeek.MonToFri, WorkWeek.Mask(new Settings { WaterPlace = "Berlin, Germany" }));
+    [Fact] public void Egypt_works_Sunday_to_Thursday() => Assert.Equal(WorkWeek.SunToThu, WorkWeek.Mask(new Settings { Location = { Place = "Cairo, Egypt" } }));
+    [Fact] public void Germany_works_Monday_to_Friday() => Assert.Equal(WorkWeek.MonToFri, WorkWeek.Mask(new Settings { Location = { Place = "Berlin, Germany" } }));
 
     [Fact]
     public void Friday_is_a_day_off_in_Egypt_and_Sunday_a_workday()
     {
-        var s = new Settings { WaterPlace = "Cairo, Egypt" };
+        var s = new Settings { Location = { Place = "Cairo, Egypt" } };
         Assert.False(WorkWeek.IsWorkday(s, new DateTime(2026, 11, 27)));
         Assert.True(WorkWeek.IsWorkday(s, new DateTime(2026, 11, 29)));
     }
 
     [Fact]
     public void Days_you_pick_override_the_automatic_ones() =>
-        Assert.Equal(0b1000001, WorkWeek.Mask(new Settings { WaterPlace = "Cairo, Egypt", WorkDays = 0b1000001 }));
+        Assert.Equal(0b1000001, WorkWeek.Mask(new Settings { Location = { Place = "Cairo, Egypt" }, Workday = { Days = 0b1000001 } }));
 }
 
 public sealed class RamadanTests
