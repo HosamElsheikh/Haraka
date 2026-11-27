@@ -199,6 +199,28 @@ public sealed class BreakForm : Form
             _exerciseSeconds += Math.Min(st.Seconds, _stepClock.Elapsed.TotalSeconds);
     }
 
+    /// <summary>Which step is showing, and how far into it (tests).</summary>
+    internal (int Step, double Seconds) Position => (_index, _stepClock.Elapsed.TotalSeconds);
+
+    /// <summary>A game started: hide, and stop the clocks so the current step keeps its seconds.</summary>
+    public void Pause()
+    {
+        _frame.Stop();
+        _stepClock.Stop();
+        _animClock.Stop();
+        Hide();
+    }
+
+    /// <summary>The game is over: back on screen, same step, same seconds left.</summary>
+    public void Continue()
+    {
+        Show();
+        _stepClock.Start();
+        _animClock.Start();
+        _frame.Start();
+        Invalidate();
+    }
+
     void NextStep()
     {
         if (_finished) return;

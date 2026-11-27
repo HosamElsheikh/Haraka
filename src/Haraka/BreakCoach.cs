@@ -5,7 +5,7 @@ namespace Haraka;
 /// Teams meeting), the end-of-day workout, snoozes, "you were away so that counted", and moving a break into the gap
 /// before a meeting from your calendar. Also its tray menus: take a break now, my levels, my equipment, timing.
 /// </summary>
-public sealed class BreakCoach : IFeature, IBreaks
+public sealed class BreakCoach : IFeature, IBreaks, IPausable
 {
     readonly Settings _s;
     readonly Attention _attention;
@@ -55,6 +55,20 @@ public sealed class BreakCoach : IFeature, IBreaks
     }
 
     public void Hold(TimeSpan span) => _holdUntil = DateTime.Now + span;
+
+    public bool Suspend()
+    {
+        if (_break is null) return false;
+        _break.Pause();
+        return true;
+    }
+
+    public void Resume()
+    {
+        if (_break is null) return;
+        Sounds.Play(SoundCue.BreakStart);
+        _break.Continue();
+    }
 
     public void Tick(Moment m)
     {

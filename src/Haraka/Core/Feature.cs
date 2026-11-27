@@ -24,6 +24,15 @@ public interface IFeature
 public sealed record BreakOutcome(BreakResult Result, BreakKind Kind, int ExerciseSeconds);
 
 /// <summary>What other features may ask of the exercise breaks.</summary>
+/// <summary>A window that can step aside for a game and come back exactly where you were.</summary>
+public interface IPausable
+{
+    /// <summary>Hides the window and stops its clocks. False if there was nothing open.</summary>
+    bool Suspend();
+    /// <summary>Shows it again and carries on where it stopped.</summary>
+    void Resume();
+}
+
 public interface IBreaks
 {
     /// <summary>Time left until the next break is due.</summary>

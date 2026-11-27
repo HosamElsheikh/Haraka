@@ -10,8 +10,20 @@ public sealed class GameTests
             MeetingStarted: DateTime.MinValue, MeetingJustEnded: false, Ramadan: false, Fasting: false, Prayers: null, Weather: null,
             breakOpen, BreakSoon: false, InGame: inGame);
 
-    sealed class FakeBreaks : IBreaks
+    sealed class FakeWindow : IPausable
     {
+        public bool Open, Hidden;
+        public int Resumed;
+        public bool Suspend() { if (!Open) return false; Hidden = true; return true; }
+        public void Resume() { Hidden = false; Resumed++; }
+    }
+
+    sealed class FakeBreaks : IBreaks, IPausable
+    {
+        public bool Open, Hidden;
+        public int Resumed;
+        public bool Suspend() { if (!Open) return false; Hidden = true; return true; }
+        public void Resume() { Hidden = false; Resumed++; }
         public readonly List<BreakKind?> Started = new();
         public TimeSpan Remaining => TimeSpan.FromMinutes(30);
         public TimeSpan SinceLastBreak => TimeSpan.FromHours(1);
@@ -116,6 +128,76 @@ public sealed class GameTests
         Assert.Single(breaks.Started);
         breaks.End(new BreakOutcome(BreakResult.Snoozed, BreakKind.Game, 0));
         Assert.True(coach.Pending);
+    }
+
+    /// <summary>Runs `minutes` of game, then 30 s after it, through a coach that can pause the break and the reader.</summary>
+    static void GameWith(GameCoach coach, FakeBreaks breaks, int minutes, Action? duringGame = null)
+    {
+        var now = T0;
+        for (int i = 0; i <= minutes * 12; i++, now = now.AddSeconds(5))
+        {
+            bool inGame = coach.Update(now, running: true);
+            if (i == 1) duringGame?.Invoke();
+            coach.Tick(At(now, inGame, breakOpen: breaks.Open));
+        }
+        for (int i = 0; i < 6; i++, now = now.AddSeconds(5))
+            coach.Tick(At(now, coach.Update(now, running: false), breakOpen: breaks.Open));
+    }
+
+    [Fact]
+    public void Azkar_you_were_reading_step_aside_for_the_game_and_come_back_after_it()
+    {
+        var breaks = new FakeBreaks();
+        var reader = new FakeWindow { Open = true };
+        var coach = new GameCoach(new Settings(), new Attention(), breaks, breaks, reader);
+        GameWith(coach, breaks, 25, duringGame: () =>
+        {
+            Assert.True(reader.Hidden);                   // gone the moment the game starts
+            Assert.Equal(1, coach.SuspendedCount);
+        });
+        Assert.False(reader.Hidden);                      // back after the game, where you were
+        Assert.Equal(1, reader.Resumed);
+    }
+
+    [Fact]
+    public void A_break_you_were_in_comes_back_and_counts_as_the_after_game_break()
+    {
+        var breaks = new FakeBreaks { Open = true };
+        var coach = new GameCoach(new Settings(), new Attention(), breaks, breaks, new FakeWindow());
+        GameWith(coach, breaks, 25, duringGame: () => Assert.True(breaks.Hidden));
+        Assert.False(breaks.Hidden);
+        Assert.Equal(1, breaks.Resumed);
+        breaks.Open = false;                              // you finish it
+        coach.Tick(At(T0.AddHours(1), inGame: false));
+        Assert.Empty(breaks.Started);                     // and no second break on top
+    }
+
+    [Fact]
+    public void Nothing_open_means_nothing_to_bring_back()
+    {
+        var breaks = new FakeBreaks();
+        var reader = new FakeWindow();
+        var coach = new GameCoach(new Settings(), new Attention(), breaks, breaks, reader);
+        GameWith(coach, breaks, 25, duringGame: () => Assert.Equal(0, coach.SuspendedCount));
+        Assert.Equal(0, reader.Resumed + breaks.Resumed);
+        Assert.Equal(new BreakKind?[] { BreakKind.Game }, breaks.Started);   // just the usual after-game break
+    }
+
+    [Fact]
+    public void A_paused_break_window_keeps_its_step_and_seconds()
+    {
+        using var form = new BreakForm(new Settings(), canSnooze: true, BreakKind.Day);
+        _ = form.Handle;
+        Thread.Sleep(300);
+        form.Pause();
+        var before = form.Position;
+        Thread.Sleep(600);                                 // "the game"
+        Assert.Equal(before, form.Position);              // the clock stood still
+        Assert.False(form.Visible);
+        form.Continue();
+        Thread.Sleep(200);
+        Assert.Equal(before.Step, form.Position.Step);
+        Assert.True(form.Position.Seconds > before.Seconds);   // and runs again from there
     }
 
     [Theory]

@@ -55,7 +55,7 @@ public sealed class TrayApp : ApplicationContext
         _water = new WaterCoach(_s, _attention, Notify);
         _azkar = new AzkarCoach(_s, _attention);
         _day = new DayCoach(_s, _calendar, _attention, _breaks, _water, Notify);
-        _games = new GameCoach(_s, _attention, _breaks);
+        _games = new GameCoach(_s, _attention, _breaks, _breaks, _azkar);
         _tickOrder = new IFeature[] { _water, _prayer, _azkar, _day, _games, _breaks };
         _statusOrder = new IFeature[] { _games, _breaks, _water, _prayer };
 

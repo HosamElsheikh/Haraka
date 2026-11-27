@@ -393,7 +393,7 @@ public sealed class AzkarForm : Form
 /// exercise if a break is about to start then (the 4 PM workout). Each is offered as a small card with "Read now" /
 /// "Later"; never during a meeting, an exercise window, or the minute before a break.
 /// </summary>
-public sealed class AzkarCoach : IFeature
+public sealed class AzkarCoach : IFeature, IPausable
 {
     readonly Settings _s;
     InfoToast? _toast;
@@ -518,6 +518,21 @@ public sealed class AzkarCoach : IFeature
     }
 
     public void Close() { _toast?.Close(); _reader?.Close(); }
+
+    /// <summary>A game started: the reader steps aside, keeping the zikr you were on and its count.</summary>
+    public bool Suspend()
+    {
+        if (_reader is null) return false;
+        _reader.Hide();
+        return true;
+    }
+
+    public void Resume()
+    {
+        if (_reader is null) return;
+        Sounds.PlayAzkarChime();
+        _reader.Show();
+    }
 
     public string? Status(Moment m) => null;
 

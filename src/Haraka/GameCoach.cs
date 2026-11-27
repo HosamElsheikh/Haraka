@@ -79,14 +79,17 @@ public sealed class GameCoach : IFeature
     readonly Attention _attention;
     readonly IBreaks _breaks;
     readonly GameWatch _watch = new();
-    bool _pending;
+    readonly IPausable[] _pausable;
+    readonly List<IPausable> _suspended = new();
+    bool _pending, _wasInGame;
     DateTime _notBefore = DateTime.MinValue;
 
     public event Action? Changed;
 
-    public GameCoach(Settings s, Attention attention, IBreaks breaks)
+    /// <param name="pausable">Windows that step aside during a game and come back after it (the break, the azkar reader).</param>
+    public GameCoach(Settings s, Attention attention, IBreaks breaks, params IPausable[] pausable)
     {
-        _s = s; _attention = attention; _breaks = breaks;
+        _s = s; _attention = attention; _breaks = breaks; _pausable = pausable;
         _breaks.Ended += o =>
         {
             if (o.Kind != BreakKind.Game || o.Result != BreakResult.Snoozed) return;
@@ -106,8 +109,29 @@ public sealed class GameCoach : IFeature
             _notBefore = DateTime.MinValue;
             Changed?.Invoke();
         }
-        return _watch.InGame;
+
+        bool inGame = _watch.InGame;
+        if (inGame && !_wasInGame)
+        {
+            // A game just started: open cards step aside, and the break / azkar reader hide with their progress.
+            _attention.ClearForBreak();
+            _suspended.Clear();
+            _suspended.AddRange(_pausable.Where(p => p.Suspend()));
+        }
+        else if (!inGame && _wasInGame)
+        {
+            // It's over: everything comes back where you left it. A break you were in the middle of is the
+            // after-game break, so no second one after it.
+            foreach (var p in _suspended) p.Resume();
+            if (_suspended.Contains(_breaks as IPausable)) _pending = false;
+            _suspended.Clear();
+        }
+        _wasInGame = inGame;
+        return inGame;
     }
+
+    /// <summary>Windows hidden for the current game (tests).</summary>
+    internal int SuspendedCount => _suspended.Count;
 
     /// <summary>An after-game break is waiting to be shown (tests).</summary>
     internal bool Pending => _pending;

@@ -140,6 +140,9 @@ seconds after the game closes (so a crash and reconnect is still the same game),
 4 to 5 minutes of one shoulder or neck move, wrist prep, one set of squats or push-ups at your level, a lower-back
 and a hamstring stretch. Snooze it and it comes back after the snooze time, but never during a game; queue straight
 into the next game and it waits for that one's end. Games shorter than 10 minutes (remakes) are skipped.
+If a game starts while a break or the azkar reader is open, it steps aside with its progress kept (the exercise step
+and its seconds, the zikr you were on and its count) and comes back with a chime right after the game, where you left
+it. A break you were in the middle of then counts as the after-game break.
 Tray menu → **After games** turns it off, changes the minimum length or starts the break by hand.
 
 ## Daily routine
