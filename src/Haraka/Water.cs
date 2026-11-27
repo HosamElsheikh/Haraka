@@ -54,8 +54,8 @@ public static class Hydration
         (int)Math.Clamp(Round50(targetMl / Math.Clamp(workHours, 4, 10)), 100, 300);
 
     public static string Describe(int ml) =>
-        ml <= 150 ? $"half a glass (about {ml} ml)" :
-        ml <= 300 ? $"a glass (about {ml} ml)" : $"a big glass ({ml} ml)";
+        ml <= 150 ? L.F("half a glass (about {0} ml)", ml) :
+        ml <= 300 ? L.F("a glass (about {0} ml)", ml) : L.F("a big glass ({0} ml)", ml);
 }
 
 /// <summary>
@@ -80,7 +80,7 @@ public sealed class WaterCoach : IFeature
     bool _fetching;
 
     public WeatherNow? Weather { get; private set; }
-    public string LocationNote { get; private set; } = "locating…";
+    public string LocationNote { get; private set; } = L.T("locating…");
     public event Action? Changed;
 
     public WaterCoach(Settings s, Attention attention, Action<string, string> notify)
@@ -155,7 +155,7 @@ public sealed class WaterCoach : IFeature
             // Skip it if you've just had a drink (e.g. the after-workout glass) or another one-off is still pending.
             if (_special is not null || _log.Any(d => now - d.At < TimeSpan.FromMinutes(30))) return;
             _special = now;
-            _specialReason = $"It's {Math.Round(Hydration.HottestToday(Weather))}° feels-like out there: have a glass before you head out.";
+            _specialReason = L.F("It's {0}° feels-like out there: have a glass before you head out.", Math.Round(Hydration.HottestToday(Weather)));
             _specialMl = Hydration.GlassMl;
             return;
         }
@@ -175,7 +175,7 @@ public sealed class WaterCoach : IFeature
     public void AfterWorkout()
     {
         _special = DateTime.Now.AddMinutes(2);
-        _specialReason = "You just worked out: have a glass of water.";
+        _specialReason = L.T("You just worked out: have a glass of water.");
         _specialMl = Hydration.GlassMl;
     }
 
@@ -205,20 +205,20 @@ public sealed class WaterCoach : IFeature
         ml = (int)(Math.Round(ml / 50.0) * 50);
 
         int target = TargetMl, had = MlToday;
-        string body = reason.Length > 0 ? reason : $"Time for {Hydration.Describe(ml)} of water.";
+        string body = reason.Length > 0 ? reason : L.F("Time for {0} of water.", Hydration.Describe(ml));
         if (Weather is not null && Hydration.ColdOrDry(Weather) && reason.Length == 0)
-            body += " A warm drink like tea counts too.";
+            body += " " + L.T("A warm drink like tea counts too.");
         if (Weather is not null && Hydration.Band(Hydration.HottestToday(Weather)) == Hydration.HeatBand.Danger && !_tipShown)
         {
-            body += " Sweating a lot today? An electrolyte drink helps.";
+            body += " " + L.T("Sweating a lot today? An electrolyte drink helps.");
             _tipShown = true;
         }
-        string progress = $"{had} of {target} ml today";
+        string progress = L.F("{0} of {1} ml today", had, target);
         string weather = Weather is null
-            ? "Weather unavailable: using the standard goal"
-            : $"{Math.Round(Weather.FeelsLikeC)}° feels-like, {Math.Round(Weather.HumidityPct)}% humidity · {Weather.Place.Split(',')[0]}";
+            ? L.T("Weather unavailable: using the standard goal")
+            : L.F("{0}° feels-like, {1}% humidity", Math.Round(Weather.FeelsLikeC), Math.Round(Weather.HumidityPct)) + " · " + Weather.Place.Split(',')[0];
 
-        _toast = _attention.Track(new WaterToast("Water time", body, progress, weather,
+        _toast = _attention.Track(new WaterToast(L.T("Water time"), body, progress, weather,
             Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target)), Priority.Nudge);
         _toast.FormClosed += (_, _) =>
         {
@@ -268,13 +268,13 @@ public sealed class WaterCoach : IFeature
             }
             if (place is null)
             {
-                LocationNote = key.Length == 0 ? "location unavailable (offline?)" : $"couldn't find \"{key}\"";
+                LocationNote = key.Length == 0 ? L.T("location unavailable (offline?)") : L.F("couldn't find \"{0}\"", key);
                 return;
             }
             var w = await WeatherService.CurrentAsync(place);
             if (w is not null) Weather = w;
-            LocationNote = (key.Length == 0 ? "auto: " : "") + place.Name +
-                           (place.MaybeWrong ? " (may be off: VPN/proxy; set your city)" : "");
+            LocationNote = (key.Length == 0 ? L.T("auto:") + " " : "") + place.Name +
+                           (place.MaybeWrong ? " " + L.T("(may be off: VPN/proxy; set your city)") : "");
         }
         finally
         {
@@ -285,34 +285,34 @@ public sealed class WaterCoach : IFeature
 
     public void Close() => _toast?.Close();
 
-    public string? Status(Moment m) => _s.Water.Enabled && !m.Fasting ? $"water {MlToday}/{TargetMl} ml" : null;
+    public string? Status(Moment m) => _s.Water.Enabled && !m.Fasting ? L.F("water {0}/{1} ml", MlToday, TargetMl) : null;
 
     public void AddMenu(MenuBuilder menu)
     {
-        var root = menu.Submenu("water", "Water reminders", MenuBuilder.Water);
+        var root = menu.Submenu("water", L.T("Water reminders"), MenuBuilder.Water);
         var info = MenuHelpers.Info();
         var weather = MenuHelpers.Info();
-        var drank = new ToolStripMenuItem($"I drank a glass ({Hydration.GlassMl} ml)", null, (_, _) => Log(Hydration.GlassMl));
-        var drankHalf = new ToolStripMenuItem("I drank half a glass (125 ml)", null, (_, _) => Log(125));
-        var now = new ToolStripMenuItem("Show a water reminder now", null, (_, _) => ShowNow());
-        var goal = MenuHelpers.Choice("Daily goal during work", new[] { 0, 1000, 1500, 2000 },
-            ml => ml == 0 ? "Automatic (from the weather)" : $"{ml / 1000.0:0.0} L",
+        var drank = new ToolStripMenuItem(L.F("I drank a glass ({0} ml)", Hydration.GlassMl), null, (_, _) => Log(Hydration.GlassMl));
+        var drankHalf = new ToolStripMenuItem(L.T("I drank half a glass (125 ml)"), null, (_, _) => Log(125));
+        var now = new ToolStripMenuItem(L.T("Show a water reminder now"), null, (_, _) => ShowNow());
+        var goal = MenuHelpers.Choice(L.T("Daily goal during work"), new[] { 0, 1000, 1500, 2000 },
+            ml => ml == 0 ? L.T("Automatic (from the weather)") : L.F("{0} L", (ml / 1000.0).ToString("0.0")),
             () => _s.Water.GoalMlOverride, ml => { _s.Water.GoalMlOverride = ml; _s.Save(); Changed?.Invoke(); });
-        var on = new ToolStripMenuItem("Reminders on", null, (_, _) => { _s.Water.Enabled = !_s.Water.Enabled; _s.Save(); Changed?.Invoke(); });
-        var sound = new ToolStripMenuItem("Water sound", null, (_, _) =>
+        var on = new ToolStripMenuItem(L.T("Reminders on"), null, (_, _) => { _s.Water.Enabled = !_s.Water.Enabled; _s.Save(); Changed?.Invoke(); });
+        var sound = new ToolStripMenuItem(L.T("Water sound"), null, (_, _) =>
         {
             _s.Water.Sound = !_s.Water.Sound;
             _s.Save();
             if (_s.Water.Sound) Sounds.PlayWater();   // preview
         });
-        var city = new ToolStripMenuItem("Set my city…", null, async (_, _) =>
+        var city = new ToolStripMenuItem(L.T("Set my city…"), null, async (_, _) =>
         {
             using var dlg = new CityPrompt(_s.Location.City);
             if (dlg.ShowDialog() != DialogResult.OK) return;
             _s.Location.City = dlg.City;
             _s.Save();
             await RefreshWeatherAsync();
-            _notify("Water reminders", "Weather location: " + LocationNote);
+            _notify(L.T("Water reminders"), L.F("Weather location: {0}", LocationNote));
         });
         root.DropDownItems.AddRange(new ToolStripItem[]
         {
@@ -321,10 +321,10 @@ public sealed class WaterCoach : IFeature
         });
         root.DropDownOpening += (_, _) =>
         {
-            info.Text = $"Today: {MlToday} of {TargetMl} ml during work" + (_s.Water.GoalMlOverride > 0 ? " (your goal)" : " (from the weather)");
+            info.Text = L.F("Today: {0} of {1} ml during work", MlToday, TargetMl) + " " + (_s.Water.GoalMlOverride > 0 ? L.T("(your goal)") : L.T("(from the weather)"));
             weather.Text = Weather is WeatherNow w
-                ? $"{Math.Round(w.FeelsLikeC)}° feels-like (high {Math.Round(w.TodayMaxFeelsLikeC)}°), {Math.Round(w.HumidityPct)}% humidity · {LocationNote}"
-                : "Weather: " + LocationNote;
+                ? L.F("{0}° feels-like (high {1}°), {2}% humidity", Math.Round(w.FeelsLikeC), Math.Round(w.TodayMaxFeelsLikeC), Math.Round(w.HumidityPct)) + " · " + LocationNote
+                : L.F("Weather: {0}", LocationNote);
             on.Checked = _s.Water.Enabled;
             sound.Checked = _s.Water.Sound;
         };
@@ -339,7 +339,8 @@ public sealed class CityPrompt : Form
 
     public CityPrompt(string current)
     {
-        Text = "Water reminders: your city";
+        Text = L.T("Water reminders: your city");
+        RightToLeft = L.Rtl ? RightToLeft.Yes : RightToLeft.No;
         Icon = AppIcon.Shared;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -348,12 +349,12 @@ public sealed class CityPrompt : Form
         ClientSize = new Size(380, 130);
         var label = new Label
         {
-            Text = "City for the weather, e.g. \"Kuwait City\" or \"Paris, France\" (leave empty to detect it from your connection):",
+            Text = L.T("City for the weather, e.g. \"Kuwait City\" or \"Paris, France\" (leave empty to detect it from your connection):"),
             AutoSize = false, Bounds = new Rectangle(12, 10, 356, 40),
         };
         _box = new TextBox { Text = current, Bounds = new Rectangle(12, 54, 356, 24) };
-        var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, Bounds = new Rectangle(212, 92, 75, 28) };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(293, 92, 75, 28) };
+        var ok = new Button { Text = L.T("Save"), DialogResult = DialogResult.OK, Bounds = new Rectangle(212, 92, 75, 28) };
+        var cancel = new Button { Text = L.T("Cancel"), DialogResult = DialogResult.Cancel, Bounds = new Rectangle(293, 92, 75, 28) };
         Controls.AddRange(new Control[] { label, _box, ok, cancel });
         AcceptButton = ok;
         CancelButton = cancel;

@@ -19,5 +19,7 @@
     <EmbeddedResource Include="AzkarText\morning.json" LogicalName="Haraka.AzkarText.morning.json" />
     <EmbeddedResource Include="AzkarText\evening.json" LogicalName="Haraka.AzkarText.evening.json" />
     <EmbeddedResource Include="AzkarText\KFGQPC-HAFS-Uthmanic-v3.ttf" LogicalName="Haraka.AzkarText.KFGQPC-HAFS-Uthmanic-v3.ttf" />
+    <!-- Interface translations (English text → translation). -->
+    <EmbeddedResource Include="Lang\ar.json" LogicalName="Haraka.Lang.ar.json" />
   </ItemGroup>
 </Project>

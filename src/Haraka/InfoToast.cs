@@ -137,22 +137,23 @@ public sealed class InfoToast : Form
     public static void RenderPreview(string dir)
     {
         Directory.CreateDirectory(dir);
+        static string At(int h, int m) => DateTime.Today.AddHours(h).AddMinutes(m).ToString("t");
         var cards = new (string File, InfoToast Card)[]
         {
-            ("prayer", new(Gold, "Dhuhr  ·  الظهر", "It's time for Dhuhr prayer (12:03 PM).", "A chime plays until you pick an athan recording (tray menu).", new[] { "Stop athan" }, Crescent, 60)),
-            ("azkar-morning", new(Dawn, "أذكار الصباح  ·  Morning azkar", "A few minutes of morning remembrance.", "", new[] { "Read now", "Later" }, Sun, 60)),
-            ("azkar-evening", new(Dawn, "أذكار المساء  ·  Evening azkar", "A few minutes of evening remembrance.", "", new[] { "Read now", "Later" }, Crescent, 60)),
-            ("standup", new(Mint, "Stand up for a minute", "You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few deep breaths.", "", new[] { "Done", "Later" }, StandUpArt, 60)),
-            ("heads-up", new(Gold, "Jumu'ah in 30 minutes  ·  الجمعة", "Dhuhr is at 11:42 AM. Time to get ready for Jumu'ah.", "", new[] { "OK" }, Crescent, 60)),
-            ("audio-call", new(Mint, "Audio-only call: stand up", "Your camera's off, so nobody sees you: stand or pace while you listen. It's the easiest movement of the day.", "", new[] { "Standing", "Not now" }, WalkArt, 60)),
-            ("lunch", new(Dawn, "Lunch time", "Step away from the screen for 20 minutes and eat away from your desk. Reminders pause while you're gone.", "", new[] { "Going now", "In 15 min" }, PlateArt, 60)),
-            ("walk", new(Mint, "A walk after lunch", "10 to 15 minutes of walking now blunts the blood-sugar rise after eating. Around the house, the stairs or outside. It's 24° out: nice for a few minutes outside.", "", new[] { "Walking", "Not today" }, WalkArt, 60, height: 176)),
-            ("eye-rest", new(Dawn, "Eye rest  ·  20-20-20", "Look at something about 6 m (20 ft) away for 20 seconds, and blink a few times.", "", new[] { "Done" }, EyeArt, 60)),
-            ("desk-check", new(Mint, "Weekly desk check", "Top of the screen at eye level, about an arm's length away. Elbows near 90°, wrists straight. Feet flat, lower back supported. Window to the side, not behind the screen.", "", new[] { "All good", "Later" }, MonitorArt, 60, height: 196)),
-            ("meetings-ahead", new(Mint, "Meetings ahead: move now", "You're busy from 2:00 PM to 4:30 PM. Take your break now, while you have the gap?", "", new[] { "Break now", "Skip" }, StandUpArt, 60)),
-            ("wrap-up", new(Dawn, "Workday done  ·  Thursday", "11 breaks · 24 active min · water 1.7 of 1.9 L · workout done.\nThis week: 118 active min, 52 breaks, 4 workouts.\n24° out: a good time for a 20-minute walk outside.", "", new[] { "Done for today", "Working late" }, SunsetArt, 60, height: 214)),
-            ("still-working", new(Dawn, "Still working?", "You're 45 min past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.", "", new[] { "Wrapping up", "15 more min" }, SunsetArt, 60)),
-            ("iftar", new(Gold, "After iftar  ·  الإفطار", "Rehydrate gradually: a glass or two now, then a glass every hour or so until suhoor, rather than a lot at once.", "", new[] { "OK" }, Crescent, 60)),
+            ("prayer", new(Gold, L.Rtl ? "الظهر" : "Dhuhr  ·  الظهر", L.F("It's time for {0} prayer ({1}).", L.T("Dhuhr"), At(12, 3)), L.T("A bell chime plays until you pick an athan recording (tray menu)."), new[] { L.T("Stop athan") }, Crescent, 60)),
+            ("azkar-morning", new(Dawn, L.Rtl ? "أذكار الصباح" : "أذكار الصباح  ·  Morning azkar", L.T("A few minutes of morning remembrance. Read them now?"), "", new[] { L.T("Read now"), L.T("Later") }, Sun, 60)),
+            ("azkar-evening", new(Dawn, L.Rtl ? "أذكار المساء" : "أذكار المساء  ·  Evening azkar", L.T("A few minutes of evening remembrance. Read them now?"), "", new[] { L.T("Read now"), L.T("Later") }, Crescent, 60)),
+            ("standup", new(Mint, L.T("Stand up for a minute"), L.T("You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths."), "", new[] { L.T("Done"), L.T("Later") }, StandUpArt, 60)),
+            ("heads-up", new(Gold, L.Rtl ? L.F("{0} in {1} minutes", "الجمعة", 30) : L.F("{0} in {1} minutes", "Jumu'ah", 30) + "  ·  الجمعة", L.F("Dhuhr is at {0}. Time to get ready for Jumu'ah.", At(11, 42)), "", new[] { L.T("OK") }, Crescent, 60)),
+            ("audio-call", new(Mint, L.T("Audio-only call: stand up"), L.T("Your camera's off, so nobody sees you: stand or pace while you listen. It's the easiest movement of the day."), "", new[] { L.T("Standing"), L.T("Not now") }, WalkArt, 60)),
+            ("lunch", new(Dawn, L.T("Lunch time"), L.T("Step away from the screen for 20 minutes and eat away from your desk. Reminders pause while you're gone."), "", new[] { L.T("Going now"), L.T("In 15 min") }, PlateArt, 60)),
+            ("walk", new(Mint, L.T("A walk after lunch"), L.T("10 to 15 minutes of walking now blunts the blood-sugar rise after eating. Around the house, the stairs or outside.") + " " + L.F("It's {0}° out: nice for a few minutes outside.", 24), "", new[] { L.T("Walking"), L.T("Not today") }, WalkArt, 60, height: 176)),
+            ("eye-rest", new(Dawn, L.T("Eye rest  ·  20-20-20"), L.T("Look at something about 6 m (20 ft) away for 20 seconds, and blink a few times."), "", new[] { L.T("Done") }, EyeArt, 60)),
+            ("desk-check", new(Mint, L.T("Weekly desk check"), L.T("Top of the screen at eye level, about an arm's length away. Elbows near 90°, wrists straight. Feet flat, lower back supported. Window to the side, not behind the screen."), "", new[] { L.T("All good"), L.T("Later") }, MonitorArt, 60, height: 196)),
+            ("meetings-ahead", new(Mint, L.T("Meetings ahead: move now"), L.F("You're busy from {0} to {1}. Take your break now, while you have the gap?", At(14, 0), At(16, 30)), "", new[] { L.T("Break now"), L.T("Skip") }, StandUpArt, 60)),
+            ("wrap-up", new(Dawn, L.F("Workday done  ·  {0}", L.Day(DayOfWeek.Thursday)), L.F("{0} breaks", 11) + " · " + L.F("{0} active min", 24) + " · " + L.F("water {0} of {1} L", 1.7, 1.9) + " · " + L.T("workout done") + "\n" + L.F("This week: {0}, {1}, {2}.", L.F("{0} active min", 118), L.F("{0} breaks", 52), L.F("{0} workouts", 4)) + "\n" + L.F("{0}° out: a good time for a 20-minute walk outside.", 24), "", new[] { L.T("Done for today"), L.T("Working late") }, SunsetArt, 60, height: 214)),
+            ("still-working", new(Dawn, L.T("Still working?"), L.F("You're {0} past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.", L.F("{0} min", 45)), "", new[] { L.T("Wrapping up"), L.T("15 more min") }, SunsetArt, 60)),
+            ("iftar", new(Gold, L.Rtl ? "بعد الإفطار" : "After iftar  ·  الإفطار", L.T("Rehydrate gradually: a glass or two now, then a glass every hour or so until suhoor, rather than a lot at once."), "", new[] { L.T("OK") }, Crescent, 60)),
         };
         foreach (var (file, card) in cards)
         {
@@ -176,12 +177,12 @@ public sealed class InfoToast : Form
         float tx = S(132);
         int textW = w - (int)tx - S(14);
         TextRenderer.DrawText(g, _title, _fTitle, new Rectangle((int)tx, S(14), textW, S(26)), _p.Title,
-            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
         TextRenderer.DrawText(g, _body, _fBody, new Rectangle((int)tx, S(44), textW, S(_note.Length > 0 ? _h - 108 : _h - 90)), _p.Body,
-            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
         if (_note.Length > 0)
             TextRenderer.DrawText(g, _note, _fSmall, new Rectangle((int)tx, S(_h - 64), textW, S(18)), Color.FromArgb(170, _p.Body),
-                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
 
         for (int i = 0; i < _buttons.Length; i++)
         {

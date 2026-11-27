@@ -5,6 +5,14 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // Haraka.exe --lang ar <any switch below>  → runs that switch with the interface in Arabic (or "en").
+        if (args.Length >= 2 && args[0] == "--lang")
+        {
+            L.Forced = args[1];
+            L.Init(args[1]);
+            args = args[2..];
+        }
+
         // Haraka.exe --preview <folder> [name filter]  → renders exercises to PNG contact sheets (handy when adding exercises).
         if (args.Length >= 2 && args[0] == "--preview")
         {
@@ -111,6 +119,13 @@ internal static class Program
         }
 
         // Only one instance (it starts with Windows, so a second manual launch should do nothing).
+        // Haraka.exe --after <pid>: started by a restart (e.g. a language change); wait for the old copy to exit first.
+        if (args.Length >= 2 && args[0] == "--after" && int.TryParse(args[1], out int oldPid))
+        {
+            try { using var old = System.Diagnostics.Process.GetProcessById(oldPid); old.WaitForExit(10_000); }
+            catch (ArgumentException) { /* already gone */ }
+        }
+
         using var mutex = new Mutex(true, @"Local\Haraka-Reminder-SingleInstance", out bool isNew);
         if (!isNew) return;
 

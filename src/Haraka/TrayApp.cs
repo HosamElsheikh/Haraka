@@ -13,8 +13,8 @@ public sealed class TrayApp : ApplicationContext
     readonly Icon _icon;
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
     readonly ToolStripMenuItem _status = new() { Enabled = false };
-    readonly ToolStripMenuItem _pause = new("Pause for 1 hour");
-    readonly ToolStripMenuItem _autoStart = new("Start with Windows");
+    readonly ToolStripMenuItem _pause = new();       // texts are set once the language is known
+    readonly ToolStripMenuItem _autoStart = new();
 
     readonly Attention _attention = new();
     readonly CalendarFeed _calendar;
@@ -31,6 +31,9 @@ public sealed class TrayApp : ApplicationContext
 
     public TrayApp()
     {
+        L.Init(_s.App.Language);
+        _pause.Text = L.T("Pause for 1 hour");
+        _autoStart.Text = L.T("Start with Windows");
         if (!Settings.DisableSaving) AutoStart.MigrateFromStandUp();   // renamed from StandUp: keep starting with Windows
         bool firstRun = !_s.App.FirstRunDone;
         if (firstRun)
@@ -74,18 +77,19 @@ public sealed class TrayApp : ApplicationContext
         menu.Separator(MenuBuilder.Pause);
         foreach (var f in new IFeature[] { _breaks, _day, _water, _prayer, _azkar }) f.AddMenu(menu);
         menu.Separator(MenuBuilder.Gear);
-        menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice("Workday starts at", new[] { 7 * 60, 7 * 60 + 30, 8 * 60, 8 * 60 + 30, 9 * 60, 9 * 60 + 30, 10 * 60 },
+        menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice(L.T("Workday starts at"), new[] { 7 * 60, 7 * 60 + 30, 8 * 60, 8 * 60 + 30, 9 * 60, 9 * 60 + 30, 10 * 60 },
             MenuHelpers.Clock, () => _s.Workday.StartMinutes, v => { _s.Workday.StartMinutes = v; _s.Save(); UpdateStatus(); }));
-        menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice("Workday ends at", new[] { 15 * 60 + 30, 16 * 60, 16 * 60 + 30, 17 * 60, 17 * 60 + 30, 18 * 60 },
+        menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice(L.T("Workday ends at"), new[] { 15 * 60 + 30, 16 * 60, 16 * 60 + 30, 17 * 60, 17 * 60 + 30, 18 * 60 },
             MenuHelpers.Clock, () => _s.Workday.EndMinutes, v => { _s.Workday.EndMinutes = v; _s.Save(); UpdateStatus(); }));
         menu.Add(MenuBuilder.App, SoundMenu());
         menu.Add(MenuBuilder.App, ShareMenu());
+        menu.Add(MenuBuilder.App, LanguageMenu());
         _autoStart.Click += (_, _) => { AutoStart.Set(!AutoStart.IsEnabled); _autoStart.Checked = AutoStart.IsEnabled; };
         menu.Add(MenuBuilder.App, _autoStart);
         menu.Separator(MenuBuilder.App);
-        menu.Add(MenuBuilder.Exit, new ToolStripMenuItem("Exit", null, (_, _) => ExitThread()));
+        menu.Add(MenuBuilder.Exit, new ToolStripMenuItem(L.T("Exit"), null, (_, _) => ExitThread()));
 
-        var strip = new ContextMenuStrip();
+        var strip = new ContextMenuStrip { RightToLeft = L.Rtl ? RightToLeft.Yes : RightToLeft.No };
         strip.Items.AddRange(menu.Build().ToArray());
         strip.Opening += (_, _) => { UpdateStatus(); _autoStart.Checked = AutoStart.IsEnabled; };
         _tray.ContextMenuStrip = strip;
@@ -101,8 +105,8 @@ public sealed class TrayApp : ApplicationContext
         _tick.Start();
 
         if (firstRun)
-            Notify("Haraka is running",
-                $"I'll remind you to move every {_s.Breaks.SitMinutes} minutes and start with Windows. Right-click the tray icon for options.");
+            Notify(L.T("Haraka is running"),
+                L.F("I'll remind you to move every {0} minutes and start with Windows. Right-click the tray icon for options.", _s.Breaks.SitMinutes));
     }
 
     void Notify(string title, string text) => _tray.ShowBalloonTip(4000, title, text, ToolTipIcon.Info);
@@ -134,14 +138,14 @@ public sealed class TrayApp : ApplicationContext
     void Pause(TimeSpan duration)
     {
         _pausedUntil = DateTime.UtcNow + duration;
-        _pause.Text = "Resume reminders";
+        _pause.Text = L.T("Resume reminders");
         UpdateStatus();
     }
 
     void Resume()
     {
         _pausedUntil = null;
-        _pause.Text = "Pause for 1 hour";
+        _pause.Text = L.T("Pause for 1 hour");
         _breaks.ResetSitTimer();
         UpdateStatus();
     }
@@ -152,7 +156,7 @@ public sealed class TrayApp : ApplicationContext
         History.Save();   // at most every few minutes
         var m = _last ?? new Moment(DateTime.Now, TimeSpan.Zero, WorkWeek.IsWorkday(_s, DateTime.Now), _s.State.DayClosedDate == DateTime.Now.ToString("yyyy-MM-dd"),
             _pausedUntil != null, false, false, DateTime.MinValue, false, false, false, _prayer.TodayTimes(), null, _breaks.IsOpen, false);
-        string line = _pausedUntil is DateTime u ? $"Paused until {u.ToLocalTime():t}" : _breaks.Line(m);
+        string line = _pausedUntil is DateTime u ? L.F("Paused until {0}", u.ToLocalTime().ToString("t")) : _breaks.Line(m);
         var parts = new List<string> { line };
         foreach (var f in _statusOrder)
             if (f.Status(m) is { Length: > 0 } s) parts.Add(s);
@@ -164,40 +168,72 @@ public sealed class TrayApp : ApplicationContext
     /// <summary>Share your setup with a friend: preferences only (never your location, calendar link, levels or history).</summary>
     ToolStripMenuItem ShareMenu()
     {
-        var root = new ToolStripMenuItem("Share settings");
-        root.DropDownItems.Add(new ToolStripMenuItem("Export my settings…", null, (_, _) =>
+        var root = new ToolStripMenuItem(L.T("Share settings"));
+        root.DropDownItems.Add(new ToolStripMenuItem(L.T("Export my settings…"), null, (_, _) =>
         {
-            using var dlg = new SaveFileDialog { Title = "Export Haraka settings", Filter = "Haraka settings|*.json", FileName = "haraka-settings.json" };
+            using var dlg = new SaveFileDialog { Title = L.T("Export Haraka settings"), Filter = L.T("Haraka settings") + "|*.json", FileName = "haraka-settings.json" };
             if (dlg.ShowDialog() != DialogResult.OK) return;
             File.WriteAllText(dlg.FileName, _s.Export());
-            Notify("Settings exported", "Only your preferences: no location, calendar link, levels or history.");
+            Notify(L.T("Settings exported"), L.T("Only your preferences: no location, calendar link, levels or history."));
         }));
-        root.DropDownItems.Add(new ToolStripMenuItem("Import settings…", null, (_, _) =>
+        root.DropDownItems.Add(new ToolStripMenuItem(L.T("Import settings…"), null, (_, _) =>
         {
-            using var dlg = new OpenFileDialog { Title = "Import Haraka settings", Filter = "Haraka settings|*.json" };
+            using var dlg = new OpenFileDialog { Title = L.T("Import Haraka settings"), Filter = L.T("Haraka settings") + "|*.json" };
             if (dlg.ShowDialog() != DialogResult.OK) return;
             if (!_s.Import(File.ReadAllText(dlg.FileName)))
             {
-                Notify("Not imported", "That file isn't a Haraka settings export.");
+                Notify(L.T("Not imported"), L.T("That file isn't a Haraka settings export."));
                 return;
             }
             _s.Save();
             Sounds.Theme = Sounds.Themes.Contains(_s.App.SoundTheme) ? _s.App.SoundTheme : Sounds.DefaultTheme;
             _breaks.ResetSitTimer();
             UpdateStatus();
-            Notify("Settings imported", "Your location, calendar, levels and history were kept.");
+            Notify(L.T("Settings imported"), L.T("Your location, calendar, levels and history were kept."));
         }));
         root.DropDownItems.Add(new ToolStripSeparator());
-        root.DropDownItems.Add(MenuHelpers.Info("Preferences only: never your location, calendar link, levels or history"));
+        root.DropDownItems.Add(MenuHelpers.Info(L.T("Preferences only: never your location, calendar link, levels or history")));
         return root;
+    }
+
+    /// <summary>Automatic (Windows' language), English or Arabic. Changing it restarts the app in the new language.</summary>
+    ToolStripMenuItem LanguageMenu()
+    {
+        var root = new ToolStripMenuItem(L.T("Language") + (L.Rtl ? "" : "  ·  اللغة"));
+        var options = new[] { ("", L.T("Automatic (Windows' language)")) }.Concat(L.Languages.Select(l => (l.Code, l.Name))).ToArray();
+        foreach (var (code, name) in options)
+        {
+            var item = new ToolStripMenuItem(name) { Tag = code };
+            item.Click += (_, _) =>
+            {
+                if (_s.App.Language == code) return;
+                _s.App.Language = code;
+                _s.Save();
+                Restart();
+            };
+            root.DropDownItems.Add(item);
+        }
+        root.DropDownOpening += (_, _) =>
+        {
+            foreach (var i in root.DropDownItems.OfType<ToolStripMenuItem>()) i.Checked = (string)i.Tag! == _s.App.Language;
+        };
+        return root;
+    }
+
+    /// <summary>Starts a new copy (which waits for this one to exit, see Program) and exits.</summary>
+    void Restart()
+    {
+        if (Settings.DisableSaving || Environment.ProcessPath is not string exe) return;
+        System.Diagnostics.Process.Start(exe, $"--after {Environment.ProcessId}");
+        ExitThread();
     }
 
     ToolStripMenuItem SoundMenu()
     {
-        var root = new ToolStripMenuItem("Notification sound");
+        var root = new ToolStripMenuItem(L.T("Notification sound"));
         foreach (var theme in Sounds.Themes)
         {
-            var item = new ToolStripMenuItem(theme == Sounds.DefaultTheme ? $"{theme} (default)" : theme) { Tag = theme };
+            var item = new ToolStripMenuItem(theme == Sounds.DefaultTheme ? L.F("{0} (default)", L.T(theme)) : L.T(theme)) { Tag = theme };
             item.Click += (_, _) =>
             {
                 Sounds.Theme = _s.App.SoundTheme = theme;
@@ -207,7 +243,7 @@ public sealed class TrayApp : ApplicationContext
             root.DropDownItems.Add(item);
         }
         root.DropDownItems.Add(new ToolStripSeparator());
-        root.DropDownItems.Add(new ToolStripMenuItem("Preview all sounds (start, next, switch sides, done)", null, async (_, _) =>
+        root.DropDownItems.Add(new ToolStripMenuItem(L.T("Preview all sounds (start, next, switch sides, done)"), null, async (_, _) =>
         {
             foreach (var cue in new[] { SoundCue.BreakStart, SoundCue.NextExercise, SoundCue.SwitchSides, SoundCue.BreakEnd })
             {

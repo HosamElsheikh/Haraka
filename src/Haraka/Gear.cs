@@ -28,7 +28,8 @@ public static class GearInfo
         (Gear.Table, "Sturdy table or high bench", "reverse hyperextensions"),
     };
 
+    /// <summary>"resistance band (+ door anchor) + doorway pull-up bar", in the interface language.</summary>
     public static string Describe(Gear g) =>
-        g == Gear.None ? "no equipment"
-        : string.Join(" + ", Items.Where(i => g.HasFlag(i.Gear)).Select(i => i.Name.ToLowerInvariant()));
+        g == Gear.None ? L.T("no equipment")
+        : string.Join(" + ", Items.Where(i => g.HasFlag(i.Gear)).Select(i => L.Rtl ? L.T(i.Name) : i.Name.ToLowerInvariant()));
 }

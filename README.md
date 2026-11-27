@@ -10,13 +10,33 @@ Haraka was called StandUp before. On its first start it copies your settings, hi
 
 ## Build (needs the .NET 8 SDK on Windows)
 
-    dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+    dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 
 Copy `publish\Haraka.exe` somewhere permanent (e.g. `%LOCALAPPDATA%\Haraka\`), then run it once.
 On first run it registers itself to start with Windows (HKCU Run key, no admin needed).
 If you move the exe later, toggle "Start with Windows" off and on from the tray menu.
 
 Want no .NET runtime dependency? Use `--self-contained true` instead (bigger exe, ~150 MB unpacked).
+
+Tests: `dotnet test Haraka.sln`. GitHub Actions (`.github/workflows/ci.yml`) builds, tests and publishes the exe on
+every push and pull request; the exe is attached to each run as an artifact.
+
+## Language
+
+Tray menu → **Language**: Automatic (follows Windows' display language), English or العربية. Haraka restarts in the
+new language. Arabic lays the windows and menus out right to left.
+
+Every text the app shows goes through `L.T("…")` / `L.F("…", values)` with the English as the key, and
+`src/Haraka/Lang/ar.json` holds the Arabic. A test fails if a text has no translation, if the `{0}` placeholders
+differ, or if the file keeps translations nobody uses (it writes the missing ones to `%TEMP%\haraka-missing-ar.json`).
+To add a language: a `Lang/xx.json`, an `EmbeddedResource` line in the csproj and an entry in `L.Languages`.
+
+## Settings
+
+`%APPDATA%\Haraka\settings.json`, grouped by feature (Breaks, Workday, Training, Water, Location, Prayers, Azkar,
+Routine, App, State) and versioned. Older flat files are upgraded on start, with the original kept as
+`settings.json.v2.bak`. Tray menu → **Share settings** exports your preferences to a file a friend can import; the
+export never includes your location, calendar link, athan file, levels or history, and importing keeps yours.
 
 ## Behaviour
 
@@ -234,7 +254,17 @@ Windows, Off). The water reminder has its own water-drop sound with its own on/o
 
 ## Files
 
-- `TrayApp.cs` – timer logic, idle detection, tray menu
+The app is in `src/Haraka`, the tests in `tests/Haraka.Tests`.
+
+- `Core/Moment.cs` – one snapshot of "now" per tick (time, idle, workday, meeting, Ramadan, prayers, weather…) that
+  every feature reads
+- `Core/Attention.cs` – the arbiter: decides which card may show (Urgent, Important, Nudge, Ambient), keeps
+  cards away from breaks, meetings and each other
+- `Core/Feature.cs` – the feature contract (`Tick`, `AddMenu`, `Status`) and the menu builder; `Core/L.cs` – translations
+- Features: `BreakCoach.cs` (sit timer and breaks), `Water.cs` (WaterCoach), `Prayer.cs` (PrayerCoach),
+  `Azkar.cs` (AzkarCoach), `DayCoach.cs` (workdays, Ramadan, daily routine)
+- `TrayApp.cs` – the shell: builds the Moment, ticks the features, tray menu; `Settings.cs` – settings, upgrade,
+  export/import
 - `BreakForm.cs` – the break window and the "how did it feel?" screen
 - `Progression.cs` – progression ladders, rating rules and the break planner
 - `Exercises.cs` – the built-in exercises, helpers and the exercise catalog
@@ -248,8 +278,9 @@ Windows, Off). The water reminder has its own water-drop sound with its own on/o
 - `Gear.cs` – equipment list; `Sounds.cs` – synthesized sounds; `Native.cs` – startup registration and idle time
 
 Developer switches: `--preview <folder> [name]` renders exercises to PNG contact sheets, `--plan <file> [gear]`
-lists what each break contains, `--selftest <file>` checks the progression rules, water maths, prayer times, azkar text, calendar parsing, Ramadan and workdays,
+lists what each break contains, `--settings-upgrade <in> <out>` upgrades a settings file without touching it,
 `--break-preview <folder> [kind]`, `--water-preview <folder>`, `--toast-preview <folder>` and `--azkar-preview <folder>`
 render the windows, `--water-sound <file.wav>` saves the water sound, `--prayer-times <file> [lat lon [method]]` writes
 today's prayer times, `--meeting-check <file>` says whether a Teams meeting is detected, `--athan-check <file>` checks
 your athan recording, and `--smoke <file>` starts the tray app briefly (never saving anything) and lists every menu.
+Put `--lang ar` (or `--lang en`) first to run any of them in that language, e.g. `--lang ar --toast-preview out`.

@@ -267,7 +267,7 @@ public sealed class PrayerCoach : IFeature
     static string Today => DateTime.Now.ToString("yyyy-MM-dd");
 
     /// <summary>Where the times are for: the location the water reminders found (or the city you typed there).</summary>
-    public string PlaceName => _s.Location.Place.Length > 0 ? _s.Location.Place : "not found yet (needs an internet connection once)";
+    public string PlaceName => _s.Location.Place.Length > 0 ? _s.Location.Place : L.T("not found yet (needs an internet connection once)");
 
     public PrayerMethod Method => PrayerTimes.Resolve(_s.Prayers.Method, _s.Location.Place);
 
@@ -307,6 +307,12 @@ public sealed class PrayerCoach : IFeature
 
     /// <summary>On Fridays Dhuhr is Jumu'ah.</summary>
     public static string Name(Prayer p, DateTime day) => p == Prayer.Dhuhr && day.DayOfWeek == DayOfWeek.Friday ? "Jumu'ah" : p.ToString();
+
+    /// <summary>The card title: "Dhuhr  ·  الظهر" in English, just "الظهر" in Arabic.</summary>
+    static string Title(Prayer p, DateTime day) => L.Rtl ? ArabicName(p, day) : $"{Name(p, day)}  ·  {ArabicName(p, day)}";
+
+    /// <summary>The prayer's name in the interface language.</summary>
+    static string Shown(Prayer p, DateTime day) => L.Rtl ? ArabicName(p, day) : Name(p, day);
     static string ArabicName(Prayer p, DateTime day) => p == Prayer.Dhuhr && day.DayOfWeek == DayOfWeek.Friday ? "الجمعة" : Arabic[p];
 
     bool Enabled(Prayer p) => _s.Prayers.Athan && (_s.Prayers.AthanPrayers & (1 << (int)p)) != 0;
@@ -377,12 +383,13 @@ public sealed class PrayerCoach : IFeature
         int minutes = (int)Math.Round(left.TotalMinutes);
         string name = Name(p, at);
         string body = name == "Jumu'ah"
-            ? $"Dhuhr is at {at:t}. Time to get ready for Jumu'ah."
-            : $"At {at:t}. A good moment to wrap up what you're doing.";
-        if (quiet) body += " You're in a meeting: plan your exit.";
+            ? L.F("Dhuhr is at {0}. Time to get ready for Jumu'ah.", at.ToString("t"))
+            : L.F("At {0}. A good moment to wrap up what you're doing.", at.ToString("t"));
+        if (quiet) body += " " + L.T("You're in a meeting: plan your exit.");
         if (!quiet) Sounds.PlayAzkarChime();
-        _headsUp = _attention.Track(new InfoToast(InfoToast.Gold, $"{name} in {minutes} minutes  ·  {ArabicName(p, at)}", body, "",
-            new[] { "OK" }, InfoToast.Crescent, autoCloseSeconds: 45), Priority.Urgent);
+        string heading = L.F("{0} in {1} minutes", Shown(p, at), minutes) + (L.Rtl ? "" : $"  ·  {ArabicName(p, at)}");
+        _headsUp = _attention.Track(new InfoToast(InfoToast.Gold, heading, body, "",
+            new[] { L.T("OK") }, InfoToast.Crescent, autoCloseSeconds: 45), Priority.Urgent);
         _headsUp.FormClosed += (_, _) => _headsUp = null;
         _headsUp.Show();
     }
@@ -403,13 +410,13 @@ public sealed class PrayerCoach : IFeature
         bool hasRecording = AthanPlayer.FindFile(_s) is not null;
         AthanPlayer.Play(_s, meeting: quiet);   // a recording, or the chime if there is none
 
-        string body = test ? (quiet ? "Test of the meeting athan (quiet, first takbir only)." : "This is a test of the athan sound.")
-            : $"It's time for {name} prayer ({at:t}).";
-        if (quiet && !test) body += " Quiet and short: you're in a meeting.";
-        string note = !hasRecording ? "A bell chime plays until you pick an athan recording (tray menu)." : "";
+        string body = test ? (quiet ? L.T("Test of the meeting athan (quiet, first takbir only).") : L.T("This is a test of the athan sound."))
+            : L.F("It's time for {0} prayer ({1}).", Shown(p, at), at.ToString("t"));
+        if (quiet && !test) body += " " + L.T("Quiet and short: you're in a meeting.");
+        string note = !hasRecording ? L.T("A bell chime plays until you pick an athan recording (tray menu).") : "";
 
-        _toast = _attention.Track(new InfoToast(InfoToast.Gold, $"{name}  ·  {ArabicName(p, at)}", body, note,
-            new[] { "Stop athan" }, InfoToast.Crescent, autoCloseSeconds: 60,
+        _toast = _attention.Track(new InfoToast(InfoToast.Gold, Title(p, at), body, note,
+            new[] { L.T("Stop athan") }, InfoToast.Crescent, autoCloseSeconds: 60,
             keepOpen: () => AthanPlayer.IsPlaying), Priority.Urgent);
         _toast.FormClosed += (_, _) =>
         {
@@ -424,25 +431,25 @@ public sealed class PrayerCoach : IFeature
     public string? Status(Moment m)
     {
         var parts = new List<string>();
-        if (m.Fasting && TodayTimes() is PrayerDay pd) parts.Add($"iftar in {MenuHelpers.Until(pd.Maghrib)}");
-        if (_s.Prayers.Athan && Next() is var (np, at)) parts.Add($"{Name(np, at)} {at:t}");
+        if (m.Fasting && TodayTimes() is PrayerDay pd) parts.Add(L.F("iftar in {0}", MenuHelpers.Until(pd.Maghrib)));
+        if (_s.Prayers.Athan && Next() is var (np, at)) parts.Add($"{Shown(np, at)} {at:t}");
         return parts.Count > 0 ? string.Join("  ·  ", parts) : null;
     }
 
     /// <summary>The prayer half of tray → "Prayer times and azkar" (the azkar coach adds the rest).</summary>
     public void AddMenu(MenuBuilder menu)
     {
-        var root = menu.Submenu("prayer", "Prayer times and azkar", MenuBuilder.Prayer);
+        var root = menu.Submenu("prayer", L.T("Prayer times and azkar"), MenuBuilder.Prayer);
         var next = MenuHelpers.Info();
         var place = MenuHelpers.Info();
         var times = Enum.GetValues<Prayer>().Select(_ => MenuHelpers.Info()).ToArray();
         var sunrise = MenuHelpers.Info();
 
-        var athanOn = new ToolStripMenuItem("Athan at prayer time", null, (_, _) => { _s.Prayers.Athan = !_s.Prayers.Athan; _s.Save(); Changed?.Invoke(); });
-        var which = new ToolStripMenuItem("Athan for");
+        var athanOn = new ToolStripMenuItem(L.T("Athan at prayer time"), null, (_, _) => { _s.Prayers.Athan = !_s.Prayers.Athan; _s.Save(); Changed?.Invoke(); });
+        var which = new ToolStripMenuItem(L.T("Athan for"));
         foreach (var p in Enum.GetValues<Prayer>())
         {
-            var item = new ToolStripMenuItem(p.ToString()) { Tag = p };
+            var item = new ToolStripMenuItem(L.T(p.ToString())) { Tag = p };
             item.Click += (_, _) => { _s.Prayers.AthanPrayers ^= 1 << (int)p; _s.Save(); };
             which.DropDownItems.Add(item);
         }
@@ -451,16 +458,16 @@ public sealed class PrayerCoach : IFeature
             foreach (ToolStripMenuItem i in which.DropDownItems) i.Checked = (_s.Prayers.AthanPrayers & (1 << (int)(Prayer)i.Tag!)) != 0;
         };
 
-        var method = MenuHelpers.Choice("Calculation method", new[] { PrayerTimes.Auto }.Concat(PrayerTimes.Methods.Select(x => x.Name)),
-            name => name == PrayerTimes.Auto ? "Automatic (by country)" : name,
+        var method = MenuHelpers.Choice(L.T("Calculation method"), new[] { PrayerTimes.Auto }.Concat(PrayerTimes.Methods.Select(x => x.Name)),
+            name => name == PrayerTimes.Auto ? L.T("Automatic (by country)") : L.T(name),
             () => PrayerTimes.Methods.Any(x => x.Name == _s.Prayers.Method) ? _s.Prayers.Method : PrayerTimes.Auto,
             name => { _s.Prayers.Method = name; _s.Save(); Changed?.Invoke(); });
 
-        var file = new ToolStripMenuItem("Choose athan recording…", null, (_, _) =>
+        var file = new ToolStripMenuItem(L.T("Choose athan recording…"), null, (_, _) =>
         {
             using var dlg = new OpenFileDialog
             {
-                Title = "Choose your athan recording",
+                Title = L.T("Choose your athan recording"),
                 Filter = "Audio files|*.mp3;*.wav;*.wma;*.m4a|All files|*.*",
                 InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
             };
@@ -469,30 +476,30 @@ public sealed class PrayerCoach : IFeature
             _s.Save();
             Test();
         });
-        var chime = new ToolStripMenuItem("Use the built-in chime instead", null, (_, _) => { _s.Prayers.AthanFile = ""; _s.Save(); });
-        var test = new ToolStripMenuItem("Test the athan now", null, (_, _) => Test());
+        var chime = new ToolStripMenuItem(L.T("Use the built-in chime instead"), null, (_, _) => { _s.Prayers.AthanFile = ""; _s.Save(); });
+        var test = new ToolStripMenuItem(L.T("Test the athan now"), null, (_, _) => Test());
 
         // In a meeting: quiet, and only the opening "الله أكبر الله أكبر" (the first few seconds of the recording).
-        var inMeeting = new ToolStripMenuItem("Athan in meetings");
+        var inMeeting = new ToolStripMenuItem(L.T("Athan in meetings"));
         var lengths = new[] { 8, 10, 12, 15, 18, 22, 26 }.Select(sec =>
         {
-            var i = new ToolStripMenuItem($"First {sec} seconds") { Tag = sec };
+            var i = new ToolStripMenuItem(L.F("First {0} seconds", sec)) { Tag = sec };
             i.Click += (_, _) => { _s.Prayers.MeetingSeconds = sec; _s.Save(); Test(meeting: true); };
             return i;
         }).ToArray();
         var volumes = new[] { 10, 15, 25, 35, 50 }.Select(pct =>
         {
-            var i = new ToolStripMenuItem($"Volume {pct}%") { Tag = pct };
+            var i = new ToolStripMenuItem(L.F("Volume {0}%", pct)) { Tag = pct };
             i.Click += (_, _) => { _s.Prayers.MeetingVolume = pct; _s.Save(); Test(meeting: true); };
             return i;
         }).ToArray();
-        inMeeting.DropDownItems.Add(MenuHelpers.Info("Plays the first الله أكبر الله أكبر, quietly"));
+        inMeeting.DropDownItems.Add(MenuHelpers.Info(L.T("Plays the first الله أكبر الله أكبر, quietly")));
         inMeeting.DropDownItems.Add(new ToolStripSeparator());
         inMeeting.DropDownItems.AddRange(lengths);
         inMeeting.DropDownItems.Add(new ToolStripSeparator());
         inMeeting.DropDownItems.AddRange(volumes);
         inMeeting.DropDownItems.Add(new ToolStripSeparator());
-        inMeeting.DropDownItems.Add(new ToolStripMenuItem("Test the meeting athan now", null, (_, _) => Test(meeting: true)));
+        inMeeting.DropDownItems.Add(new ToolStripMenuItem(L.T("Test the meeting athan now"), null, (_, _) => Test(meeting: true)));
         inMeeting.DropDownOpening += (_, _) =>
         {
             foreach (var i in lengths) i.Checked = (int)i.Tag! == _s.Prayers.MeetingSeconds;
@@ -500,15 +507,15 @@ public sealed class PrayerCoach : IFeature
         };
 
         // Heads-up before prayers, and before Jumu'ah on Fridays.
-        var headsUp = new ToolStripMenuItem("Heads-up before prayers");
+        var headsUp = new ToolStripMenuItem(L.T("Heads-up before prayers"));
         var before = new[] { 0, 5, 10, 15, 20 }.Select(min =>
         {
-            var i = new ToolStripMenuItem(min == 0 ? "Off" : $"{min} minutes before") { Tag = min };
+            var i = new ToolStripMenuItem(min == 0 ? L.T("Off") : L.F("{0} minutes before", min)) { Tag = min };
             i.Click += (_, _) => { _s.Prayers.HeadsUpMinutes = min; _s.Save(); };
             return i;
         }).ToArray();
-        var friday = MenuHelpers.Choice("Before Jumu'ah (Fridays)", new[] { 0, 20, 30, 45, 60 },
-            min => min == 0 ? "Same as other prayers" : $"{min} minutes before",
+        var friday = MenuHelpers.Choice(L.T("Before Jumu'ah (Fridays)"), new[] { 0, 20, 30, 45, 60 },
+            min => min == 0 ? L.T("Same as other prayers") : L.F("{0} minutes before", min),
             () => _s.Prayers.JumuahHeadsUpMinutes, min => { _s.Prayers.JumuahHeadsUpMinutes = min; _s.Save(); });
         headsUp.DropDownItems.AddRange(before);
         headsUp.DropDownItems.Add(new ToolStripSeparator());
@@ -525,14 +532,14 @@ public sealed class PrayerCoach : IFeature
         {
             var day = TodayTimes();
             var n = Next();
-            next.Text = day is null ? "Waiting for your location…" :
-                        n is var (np, at) ? $"Next: {np} at {at:t}" : "All of today's prayers have passed";
-            place.Text = $"{PlaceName} · {Method.Name}";
-            foreach (var p in Enum.GetValues<Prayer>()) times[(int)p].Text = day is null ? p.ToString() : $"{p,-8} {day[p]:t}";
-            sunrise.Text = day is null ? "Sunrise" : $"Sunrise  {day.Sunrise:t}";
+            next.Text = day is null ? L.T("Waiting for your location…") :
+                        n is var (np, at) ? L.F("Next: {0} at {1}", L.T(np.ToString()), at.ToString("t")) : L.T("All of today's prayers have passed");
+            place.Text = $"{PlaceName} · {L.T(Method.Name)}";
+            foreach (var p in Enum.GetValues<Prayer>()) times[(int)p].Text = day is null ? L.T(p.ToString()) : $"{L.T(p.ToString()),-8} {day[p]:t}";
+            sunrise.Text = day is null ? L.T("Sunrise") : $"{L.T("Sunrise"),-8} {day.Sunrise:t}";
             athanOn.Checked = _s.Prayers.Athan;
             chime.Enabled = _s.Prayers.AthanFile.Length > 0;
-            file.Text = AthanPlayer.FindFile(_s) is string f ? $"Athan recording: {Path.GetFileName(f)} (change…)" : "Choose athan recording…";
+            file.Text = AthanPlayer.FindFile(_s) is string f ? L.F("Athan recording: {0} (change…)", Path.GetFileName(f)) : L.T("Choose athan recording…");
         };
     }
 }

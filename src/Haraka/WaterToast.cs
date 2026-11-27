@@ -40,7 +40,7 @@ public sealed class WaterToast : Form
         _autoCloseSeconds = autoCloseSeconds;
         _k = DeviceDpi / 96f;
 
-        Text = "Haraka — water";
+        Text = L.T("Haraka — water");
         Icon = AppIcon.Shared;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -107,8 +107,8 @@ public sealed class WaterToast : Form
     public static void RenderPreview(string dir)
     {
         Directory.CreateDirectory(dir);
-        using var toast = new WaterToast("Water time", "You just worked out: top up with a glass of water (about 250 ml).",
-            "3 of 7 glasses today (1.75 L goal)", "31° feels-like, 22% humidity · Kuwait City, Kuwait", 3 / 7f, 4 / 7f);
+        using var toast = new WaterToast(L.T("Water time"), L.T("You just worked out: have a glass of water."),
+            L.F("{0} of {1} ml today", 750, 1750), L.F("{0}° feels-like, {1}% humidity", 31, 22) + " · Cairo, Egypt", 3 / 7f, 4 / 7f);
         var frames = new (float t, double drankAt)[] { (0.3f, -1), (0.62f, -1), (0.9f, -1), (2.5f, -1), (3.3f, 2.6), (4.0f, 2.6) };
         int w = toast.ClientSize.Width, h = toast.ClientSize.Height;
         using var sheet = new Bitmap(w * 3, h * 2);
@@ -151,17 +151,17 @@ public sealed class WaterToast : Form
         // ---- text ----
         float tx = S(132);
         int textW = w - (int)tx - S(14);
-        TextRenderer.DrawText(g, _title, _fTitle, new Point((int)tx, S(14)), Foam, TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, _title, _fTitle, new Rectangle((int)tx, S(14), textW, S(26)), Foam, TextFormatFlags.NoPadding | L.Direction);
         TextRenderer.DrawText(g, _body, _fBody, new Rectangle((int)tx, S(42), textW, S(36)), Mist,
-            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
         TextRenderer.DrawText(g, _progress, _fSmall, new Rectangle((int)tx, S(82), textW, S(18)),
-            Color.FromArgb(225, Foam), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            Color.FromArgb(225, Foam), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
         TextRenderer.DrawText(g, _weather, _fSmall, new Rectangle((int)tx, S(100), textW, S(18)),
-            Color.FromArgb(190, Mist), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+            Color.FromArgb(190, Mist), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
 
         // ---- buttons ----
-        DrawButton(g, _drankBtn, _drankAt >= 0 ? "Cheers!" : "Drank it", filled: true, _hoverDrank);
-        DrawButton(g, _laterBtn, "Remind me later", filled: false, _hoverLater);
+        DrawButton(g, _drankBtn, _drankAt >= 0 ? L.T("Cheers!") : L.T("Drank it"), filled: true, _hoverDrank);
+        DrawButton(g, _laterBtn, L.T("Remind me later"), filled: false, _hoverLater);
 
         using var border = new Pen(Color.FromArgb(70, Aqua));
         g.DrawRectangle(border, 0, 0, w - 1, h - 1);

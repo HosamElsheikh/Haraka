@@ -66,7 +66,8 @@ public sealed class BreakForm : Form
         Icon = AppIcon.Shared;
         BuildSteps(settings);
 
-        Text = "Haraka — time to move";
+        Text = L.T("Haraka — time to move");
+        RightToLeft = L.Rtl ? RightToLeft.Yes : RightToLeft.No;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
@@ -80,10 +81,10 @@ public sealed class BreakForm : Form
         _fBody = new Font("Segoe UI", 15 * _k, GraphicsUnit.Pixel);
         _fButton = new Font("Segoe UI Semibold", 14 * _k, GraphicsUnit.Pixel);
 
-        _next = MakeButton("Next  ›", primary: false);
-        _snooze = MakeButton($"Snooze {settings.Breaks.SnoozeMinutes} min", primary: false);
-        _skip = MakeButton("Skip break", primary: false);
-        _done = MakeButton("Back to work", primary: true);
+        _next = MakeButton(L.T("Next  ›"), primary: false);
+        _snooze = MakeButton(L.F("Snooze {0} min", settings.Breaks.SnoozeMinutes), primary: false);
+        _skip = MakeButton(L.T("Skip break"), primary: false);
+        _done = MakeButton(L.T("Back to work"), primary: true);
         _snooze.Enabled = canSnooze;
         _done.Visible = false;
 
@@ -142,21 +143,22 @@ public sealed class BreakForm : Form
         foreach (var p in Planner.Plan(s.State.NextExerciseIndex, _kind, s))
         {
             var ex = p.Ex;
-            string title = p.Ladder is not null && !p.Rate ? $"{ex.Name} (warm-up)" : ex.Name;
-            _steps.Add(new Step(title, ex.Instructions, p.Prep, ex.Draw, Prep: true, Plan: p));
+            string name = L.T(ex.Name), text = L.T(ex.Instructions);
+            string title = p.Ladder is not null && !p.Rate ? L.F("{0} (warm-up)", name) : name;
+            _steps.Add(new Step(title, text, p.Prep, ex.Draw, Prep: true, Plan: p));
             if (ex.TwoSided)
             {
                 // Side 1, a short pause to change sides (counted down on screen), then side 2.
                 int half = p.Duration / 2;
-                _steps.Add(new Step(title, ex.Instructions, half, ex.Draw, Plan: p, Side: 1));
-                _steps.Add(new Step("Switch sides", $"Other side next: {ex.Name}. Get into position; it starts when the timer ends.",
+                _steps.Add(new Step(title, text, half, ex.Draw, Plan: p, Side: 1));
+                _steps.Add(new Step(L.T("Switch sides"), L.F("Other side next: {0}. Get into position; it starts when the timer ends.", name),
                                     SwitchSeconds, ex.Draw, Plan: p, Switch: true, Offset: half));
-                _steps.Add(new Step(title, ex.Instructions, p.Duration - half, ex.Draw, Plan: p, Side: 2, Offset: half));
+                _steps.Add(new Step(title, text, p.Duration - half, ex.Draw, Plan: p, Side: 2, Offset: half));
                 used += p.Prep + p.Duration + SwitchSeconds;
             }
             else
             {
-                _steps.Add(new Step(title, ex.Instructions, p.Duration, ex.Draw, Plan: p));
+                _steps.Add(new Step(title, text, p.Duration, ex.Draw, Plan: p));
                 used += p.Prep + p.Duration;
             }
         }
@@ -166,9 +168,8 @@ public sealed class BreakForm : Form
 
         // The end-of-day workout finishes with its cool-down stretches; no walk tacked on.
         if (_kind != BreakKind.Finisher && total - used >= 15)
-            _steps.Add(new Step("Now go walk",
-                "Walk around: refill your water, take the stairs, step outside. While you're up, look at something " +
-                "far away (20+ feet) to rest your eyes. Come back when the timer ends.",
+            _steps.Add(new Step(L.T("Now go walk"),
+                L.T("Walk around: refill your water, take the stairs, step outside. While you're up, look at something far away (20+ feet) to rest your eyes. Come back when the timer ends."),
                 total - used,
                 (g, a, t, c) => StickFigure.Draw(g, a, Exercises.March(t, 1.1f, 0.55f), c)));
     }
@@ -238,9 +239,11 @@ public sealed class BreakForm : Form
             for (int j = 0; j < 3; j++)
             {
                 var (feel, label) = Feels[j];
-                var b = MakeButton(label, primary: false);
+                var b = MakeButton(L.T(label), primary: false);
                 b.Font = _fSmall;
-                b.SetBounds(ClientSize.Width - pad - (3 - j) * bw - (2 - j) * gap, y, bw, bh);
+                // The three answers sit on the far side of the row (the right in English, the left in Arabic).
+                int x = ClientSize.Width - pad - (3 - j) * bw - (2 - j) * gap;
+                b.SetBounds(L.Rtl ? ClientSize.Width - x - bw : x, y, bw, bh);
                 b.Click += (_, _) => Choose(row, feel);
                 row.Buttons[j] = b;
             }
@@ -283,14 +286,21 @@ public sealed class BreakForm : Form
 
     string KindLabel => _kind switch
     {
-        BreakKind.Finisher => "END-OF-DAY WORKOUT",
-        BreakKind.Strength => "STRENGTH BREAK",
-        _ => "MOVE BREAK",
+        BreakKind.Finisher => L.T("END-OF-DAY WORKOUT"),
+        BreakKind.Strength => L.T("STRENGTH BREAK"),
+        _ => L.T("MOVE BREAK"),
     };
 
     static string Mmss(int sec) => $"{sec / 60}:{sec % 60:00}";
 
     // ---------- drawing ----------
+
+    /// <summary>Text in the interface direction: left-aligned in English, right-aligned (right to left) in Arabic.</summary>
+    static void Say(Graphics g, string s, Font f, Rectangle r, Color c, TextFormatFlags extra = TextFormatFlags.Default) =>
+        TextRenderer.DrawText(g, s, f, r, c, extra | L.Direction);
+
+    /// <summary>The far side: right in English, left in Arabic.</summary>
+    static TextFormatFlags FarSide => L.Rtl ? TextFormatFlags.Left : TextFormatFlags.Right;
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -304,23 +314,23 @@ public sealed class BreakForm : Form
         // Prep pauses don't count as steps: they share the number of the exercise they lead into.
         int stepNo = _steps.Take(_index + 1).Count(x => !x.Prep && !x.Continuation) + (_steps[_index].Prep ? 1 : 0);
         int stepCount = _steps.Count(x => !x.Prep && !x.Continuation);
-        string header = _finished ? "BREAK COMPLETE"
-            : $"{KindLabel}  ·  STEP {stepNo} OF {stepCount}{(_steps[_index].Prep ? "  ·  GET READY" : "")}";
-        TextRenderer.DrawText(g, header, _fSmall, new Point(pad, S(26)), TextMuted);
+        string header = _finished ? L.T("BREAK COMPLETE")
+            : $"{KindLabel}  ·  {L.F("STEP {0} OF {1}", stepNo, stepCount)}{(_steps[_index].Prep ? "  ·  " + L.T("GET READY") : "")}";
+        Say(g, header, _fSmall, new Rectangle(pad, S(26), w - 2 * pad, S(22)), TextMuted);
         if (!_finished)
-            TextRenderer.DrawText(g, $"{Mmss(SecondsLeftTotal())} left", _fSmall,
-                new Rectangle(0, S(26), w - pad, S(22)), Accent, TextFormatFlags.Right);
+            TextRenderer.DrawText(g, L.F("{0} left", Mmss(SecondsLeftTotal())), _fSmall,
+                new Rectangle(pad, S(26), w - 2 * pad, S(22)), Accent, FarSide);
 
         var step = _steps[_index];
-        string title = _finished ? "Nice work!" : step.Prep ? $"Up next: {step.Title}" : step.Title;
+        string title = _finished ? L.T("Nice work!") : step.Prep ? L.F("Up next: {0}", step.Title) : step.Title;
         string body = _finished && _ratings.Count > 0
-            ? "How did these feel? Your answers pick next time's version (Really easy = harder next time, Hard = easier)."
+            ? L.T("How did these feel? Your answers pick next time's version (Really easy = harder next time, Hard = easier).")
             : _finished && _kind == BreakKind.Finisher
-            ? "That's today's workout done. Drink some water; the stretches you just did are your cool-down."
+            ? L.T("That's today's workout done. Drink some water; the stretches you just did are your cool-down.")
             : _finished
-            ? $"Break done. Next reminder in {_sitMinutes} minutes. Sit back down tall: feet flat, shoulders relaxed, screen at eye level."
+            ? L.F("Break done. Next reminder in {0} minutes. Sit back down tall: feet flat, shoulders relaxed, screen at eye level.", _sitMinutes)
             : step.Text;
-        TextRenderer.DrawText(g, title, _fTitle, new Rectangle(pad - S(2), S(50), w - 2 * pad, S(44)), TextMain,
+        Say(g, title, _fTitle, new Rectangle(pad - S(2), S(50), w - 2 * pad, S(44)), TextMain,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
         // Progression line under the title: level on the ladder and what to aim for in this set.
@@ -329,13 +339,13 @@ public sealed class BreakForm : Form
         {
             var lp = step.Plan!;
             string line = lp.Rate || lp.Target.Length == 0
-                ? $"{lp.Ladder!.Family.ToUpperInvariant()} · LEVEL {lp.Level + 1} OF {lp.LevelCount}" +
-                  (lp.Target.Length > 0 ? $"  ·  AIM: {lp.Target.ToUpperInvariant()}" : "")
-                : $"WARM-UP SET  ·  {lp.Target.ToUpperInvariant()}";
-            TextRenderer.DrawText(g, line, _fSmall, new Rectangle(pad, S(94), w - 2 * pad, S(18)), Accent,
+                ? $"{L.T(lp.Ladder!.Family).ToUpperInvariant()} · {L.F("LEVEL {0} OF {1}", lp.Level + 1, lp.LevelCount)}" +
+                  (lp.Target.Length > 0 ? "  ·  " + L.F("AIM: {0}", lp.Target.ToUpperInvariant()) : "")
+                : L.F("WARM-UP SET  ·  {0}", lp.Target.ToUpperInvariant());
+            Say(g, line, _fSmall, new Rectangle(pad, S(94), w - 2 * pad, S(18)), Accent,
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
-        TextRenderer.DrawText(g, body, _fBody, new Rectangle(pad, chip ? S(114) : S(98), w - 2 * pad, chip ? S(58) : S(72)),
+        Say(g, body, _fBody, new Rectangle(pad, chip ? S(114) : S(98), w - 2 * pad, chip ? S(58) : S(72)),
             TextMuted, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
 
         var figureArea = new RectangleF(0, S(168), w, S(290));
@@ -346,12 +356,12 @@ public sealed class BreakForm : Form
                 var r = _ratings[i];
                 int y = RowTop(i);
                 int labelW = w - 2 * pad - 3 * S(104) - 2 * S(8) - S(12);
-                TextRenderer.DrawText(g, r.Plan.Ex.Name, _fBody, new Rectangle(pad, y + S(6), labelW, S(22)), TextMain,
+                Say(g, L.T(r.Plan.Ex.Name), _fBody, new Rectangle(L.Rtl ? w - pad - labelW : pad, y + S(6), labelW, S(22)), TextMain,
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                 string sub = r.Answer is not null ? r.Next
-                    : r.Plan.Ladder!.Slot == LadderSlot.Pelvic ? "Could you hold every squeeze and fully let go?"
-                    : $"Level {r.Plan.Level + 1} of {r.Plan.LevelCount}" + (r.Plan.Target.Length > 0 ? $" · aim was {r.Plan.Target}" : "");
-                TextRenderer.DrawText(g, sub, _fSmall, new Rectangle(pad, y + S(36), w - 2 * pad, S(18)),
+                    : r.Plan.Ladder!.Slot == LadderSlot.Pelvic ? L.T("Could you hold every squeeze and fully let go?")
+                    : L.F("Level {0} of {1}", r.Plan.Level + 1, r.Plan.LevelCount) + (r.Plan.Target.Length > 0 ? " · " + L.F("aim was {0}", r.Plan.Target) : "");
+                Say(g, sub, _fSmall, new Rectangle(pad, y + S(36), w - 2 * pad, S(18)),
                     r.Answer is null ? TextMuted : Accent, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             }
         }
@@ -371,14 +381,14 @@ public sealed class BreakForm : Form
             using var fill = new SolidBrush(Accent);
             g.FillRectangle(track, bar);
             g.FillRectangle(fill, bar.X, bar.Y, bar.Width * frac, bar.Height);
+            var under = new Rectangle(pad, S(488), w - 2 * pad, S(22));
             if (step.Prep)
-                TextRenderer.DrawText(g, "GET INTO POSITION  ·  STARTS IN", _fSmall, new Point(pad, S(488)), Accent);
+                Say(g, L.T("GET INTO POSITION  ·  STARTS IN"), _fSmall, under, Accent);
             else if (step.Switch)
-                TextRenderer.DrawText(g, "SWITCH SIDES  ·  SIDE 2 STARTS IN", _fSmall, new Point(pad, S(488)), Accent);
+                Say(g, L.T("SWITCH SIDES  ·  SIDE 2 STARTS IN"), _fSmall, under, Accent);
             else if (step.Side > 0)
-                TextRenderer.DrawText(g, $"SIDE {step.Side} OF 2", _fSmall, new Point(pad, S(488)), step.Side == 1 ? TextMuted : Accent);
-            TextRenderer.DrawText(g, Mmss((int)Math.Ceiling(step.Seconds * (1 - frac))), _fSmall,
-                new Rectangle(pad, S(488), w - 2 * pad, S(22)), TextMuted, TextFormatFlags.Right);
+                Say(g, L.F("SIDE {0} OF 2", step.Side), _fSmall, under, step.Side == 1 ? TextMuted : Accent);
+            TextRenderer.DrawText(g, Mmss((int)Math.Ceiling(step.Seconds * (1 - frac))), _fSmall, under, TextMuted, FarSide);
         }
     }
 

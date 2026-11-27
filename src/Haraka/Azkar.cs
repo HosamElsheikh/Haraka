@@ -29,7 +29,9 @@ public static class AzkarData
     }
 
     /// <summary>"Once", "3 times"... for the reader.</summary>
-    public static string Times(int n) => n == 1 ? "Once" : n == 2 ? "Twice" : $"{n} times";
+    /// <remarks>In Arabic the counted word changes after ten: ٣–١٠ مرات, ١١ and up مرة.</remarks>
+    public static string Times(int n) =>
+        n == 1 ? L.T("Once") : n == 2 ? L.T("Twice") : L.Rtl && n > 10 ? $"{n} مرة" : L.F("{0} times", n);
 }
 
 /// <summary>
@@ -108,7 +110,7 @@ public sealed class AzkarForm : Form
         _morning = morning;
         _items = morning ? AzkarData.Morning : AzkarData.Evening;
         _k = DeviceDpi / 96f;
-        Text = morning ? "Haraka — morning azkar" : "Haraka — evening azkar";
+        Text = morning ? L.T("Haraka — morning azkar") : L.T("Haraka — evening azkar");
         Icon = AppIcon.Shared;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
@@ -124,9 +126,9 @@ public sealed class AzkarForm : Form
         _left = _items.Select(i => i.Count).ToArray();
         _box = new Rectangle(S(32), S(112), ClientSize.Width - S(64), S(430));
 
-        _back = MakeButton("‹  Back", primary: false);
-        _next = MakeButton("Next  ›", primary: true);
-        _later = MakeButton("Close", primary: false);
+        _back = MakeButton(L.T("‹  Back"), primary: false);
+        _next = MakeButton(L.T("Next  ›"), primary: true);
+        _later = MakeButton(L.T("Close"), primary: false);
         _back.Click += (_, _) => { if (_index > 0) Go(_index - 1); };
         _next.Click += (_, _) =>
         {
@@ -210,7 +212,7 @@ public sealed class AzkarForm : Form
     void UpdateButtons()
     {
         _back.Enabled = _index > 0;
-        _next.Text = _index + 1 < _items.Count ? "Next  ›" : "Done  ✓";
+        _next.Text = _index + 1 < _items.Count ? L.T("Next  ›") : L.T("Done  ✓");
     }
 
     /// <summary>Haraka.exe --azkar-preview &lt;folder&gt;: renders a few pages of each reading to PNG.</summary>
@@ -241,19 +243,28 @@ public sealed class AzkarForm : Form
         using (var border = new Pen(Card)) g.DrawRectangle(border, 0, 0, w - 1, ClientSize.Height - 1);
 
         var d = _items[_index];
-        TextRenderer.DrawText(g, $"{(_morning ? "MORNING AZKAR" : "EVENING AZKAR")}  ·  {_index + 1} OF {_items.Count}", _fSmall,
-            new Point(pad, S(26)), TextMuted);
-        TextRenderer.DrawText(g, _morning ? "أذكار الصباح" : "أذكار المساء", _fSmall,
-            new Rectangle(0, S(26), w - pad, S(22)), Accent, TextFormatFlags.Right | TextFormatFlags.RightToLeft);
+        string arabicTitle = _morning ? "أذكار الصباح" : "أذكار المساء";
+        string position = L.F("{0} OF {1}", _index + 1, _items.Count);
+        if (L.Rtl)
+            TextRenderer.DrawText(g, $"{arabicTitle}  ·  {position}", _fSmall, new Rectangle(pad, S(26), w - 2 * pad, S(22)), Accent, L.Direction);
+        else
+        {
+            TextRenderer.DrawText(g, $"{(_morning ? "MORNING AZKAR" : "EVENING AZKAR")}  ·  {position}", _fSmall,
+                new Point(pad, S(26)), TextMuted);
+            TextRenderer.DrawText(g, arabicTitle, _fSmall,
+                new Rectangle(0, S(26), w - pad, S(22)), Accent, TextFormatFlags.Right | TextFormatFlags.RightToLeft);
+        }
         int left = _left[_index];
         int ringD = S(56);
-        var ring = new RectangleF(w - pad - ringD, S(52), ringD, ringD);
+        // The counter ring sits on the far side: the right in English, the left in Arabic.
+        var ring = new RectangleF(L.Rtl ? pad : w - pad - ringD, S(52), ringD, ringD);
+        int labelX = L.Rtl ? pad + ringD + S(16) : pad, labelW = w - 2 * pad - ringD - S(16);
         string heading = AzkarData.Times(d.Count);
-        TextRenderer.DrawText(g, heading, _fSmall, new Rectangle(pad, S(58), w - 2 * pad - ringD - S(16), S(22)), TextMain,
-            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
-        string status = left == 0 ? "Done" : left == d.Count ? "Click the text each time you say it" : $"{d.Count - left} of {d.Count} said";
-        TextRenderer.DrawText(g, status, _fSmall, new Rectangle(pad, S(80), w - 2 * pad - ringD - S(16), S(20)),
-            left == 0 ? Accent : TextMuted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, heading, _fSmall, new Rectangle(labelX, S(58), labelW, S(22)), TextMain,
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
+        string status = left == 0 ? L.T("Done") : left == d.Count ? L.T("Click the text each time you say it") : L.F("{0} of {1} said", d.Count - left, d.Count);
+        TextRenderer.DrawText(g, status, _fSmall, new Rectangle(labelX, S(80), labelW, S(20)),
+            left == 0 ? Accent : TextMuted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
 
         // The counter: a ring that fills as you count, with what's left in the middle (a tick when done).
         float pulse = (float)Math.Clamp(1 - (Now - _tapAt) / 0.35, 0, 1);
@@ -308,7 +319,7 @@ public sealed class AzkarForm : Form
         }
         font!.Dispose(); small!.Dispose();
 
-        TextRenderer.DrawText(g, "Click the text (or press Space) to count  ·  right-click to start over", _fSmall,
+        TextRenderer.DrawText(g, L.T("Click the text (or press Space) to count  ·  right-click to start over"), _fSmall,
             new Rectangle(pad, box.Bottom + S(4), w - 2 * pad, S(20)), TextMuted, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
     }
 
@@ -463,10 +474,10 @@ public sealed class AzkarCoach : IFeature
 
     void Offer(bool morning)
     {
-        var title = morning ? "أذكار الصباح  ·  Morning azkar" : "أذكار المساء  ·  Evening azkar";
-        var body = morning ? "A few minutes of morning remembrance. Read them now?" : "A few minutes of evening remembrance. Read them now?";
+        var title = L.Rtl ? (morning ? "أذكار الصباح" : "أذكار المساء") : morning ? "أذكار الصباح  ·  Morning azkar" : "أذكار المساء  ·  Evening azkar";
+        var body = morning ? L.T("A few minutes of morning remembrance. Read them now?") : L.T("A few minutes of evening remembrance. Read them now?");
         Sounds.PlayAzkarChime();
-        _toast = _attention.Track(new InfoToast(InfoToast.Dawn, title, body, "", new[] { "Read now", "Later" },
+        _toast = _attention.Track(new InfoToast(InfoToast.Dawn, title, body, "", new[] { L.T("Read now"), L.T("Later") },
             morning ? InfoToast.Sun : InfoToast.Crescent, autoCloseSeconds: 60), Priority.Important);
         _toast.FormClosed += (_, _) =>
         {
@@ -513,22 +524,22 @@ public sealed class AzkarCoach : IFeature
     /// <summary>The azkar half of tray → "Prayer times and azkar".</summary>
     public void AddMenu(MenuBuilder menu)
     {
-        var root = menu.Submenu("prayer", "Prayer times and azkar", MenuBuilder.Prayer);
-        var azkarOn = new ToolStripMenuItem("Morning and evening azkar", null, (_, _) => { _s.Azkar.Enabled = !_s.Azkar.Enabled; _s.Save(); });
-        var evening = MenuHelpers.Choice("Evening azkar from", new[] { 15 * 60, 15 * 60 + 30, 16 * 60, 16 * 60 + 30, 17 * 60 },
+        var root = menu.Submenu("prayer", L.T("Prayer times and azkar"), MenuBuilder.Prayer);
+        var azkarOn = new ToolStripMenuItem(L.T("Morning and evening azkar"), null, (_, _) => { _s.Azkar.Enabled = !_s.Azkar.Enabled; _s.Save(); });
+        var evening = MenuHelpers.Choice(L.T("Evening azkar from"), new[] { 15 * 60, 15 * 60 + 30, 16 * 60, 16 * 60 + 30, 17 * 60 },
             MenuHelpers.Clock, () => _s.Azkar.EveningMinutes, v => { _s.Azkar.EveningMinutes = v; _s.State.AzkarEveningDate = ""; _s.Save(); });
         var meeting = MenuHelpers.Info();
         root.DropDownItems.AddRange(new ToolStripItem[]
         {
             azkarOn, evening,
-            new ToolStripMenuItem("Read the morning azkar now", null, (_, _) => ShowNow(morning: true)),
-            new ToolStripMenuItem("Read the evening azkar now", null, (_, _) => ShowNow(morning: false)),
+            new ToolStripMenuItem(L.T("Read the morning azkar now"), null, (_, _) => ShowNow(morning: true)),
+            new ToolStripMenuItem(L.T("Read the evening azkar now"), null, (_, _) => ShowNow(morning: false)),
             new ToolStripSeparator(), meeting,
         });
         root.DropDownOpening += (_, _) =>
         {
             azkarOn.Checked = _s.Azkar.Enabled;
-            meeting.Text = Meetings.InMeeting ? "Teams meeting detected: athan is quiet and short, azkar wait" : "No Teams meeting detected";
+            meeting.Text = Meetings.InMeeting ? L.T("Teams meeting detected: athan is quiet and short, azkar wait") : L.T("No Teams meeting detected");
         };
     }
 }

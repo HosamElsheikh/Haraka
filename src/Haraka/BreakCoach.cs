@@ -106,7 +106,7 @@ public sealed class BreakCoach : IFeature, IBreaks
         if (!_warned && _remaining > TimeSpan.Zero && _remaining <= TimeSpan.FromMinutes(1) && !m.Meeting)
         {
             _warned = true;
-            _notify("Break in 1 minute", "Finish your thought, then stand up.");
+            _notify(L.T("Break in 1 minute"), L.T("Finish your thought, then stand up."));
         }
 
         if (_remaining <= TimeSpan.Zero && m.AtDesk) Due(null, m);
@@ -129,10 +129,10 @@ public sealed class BreakCoach : IFeature, IBreaks
     {
         if (_mini is not null || DateTime.Now < _nextMini || !_attention.May(Priority.Nudge, m, meetingCard: true)) return;
         string body = m.CameraOn
-            ? "You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths."
-            : "You're in a meeting with your camera off: stand up and stay standing for the rest of the call.";
-        _mini = _attention.Track(new InfoToast(InfoToast.Mint, "Stand up for a minute", body,
-            "", new[] { "Done", "Later" }, InfoToast.StandUpArt, autoCloseSeconds: 45), Priority.Nudge);
+            ? L.T("You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths.")
+            : L.T("You're in a meeting with your camera off: stand up and stay standing for the rest of the call.");
+        _mini = _attention.Track(new InfoToast(InfoToast.Mint, L.T("Stand up for a minute"), body,
+            "", new[] { L.T("Done"), L.T("Later") }, InfoToast.StandUpArt, autoCloseSeconds: 45), Priority.Nudge);
         _mini.FormClosed += (_, _) =>
         {
             int answer = _mini!.Answer;
@@ -245,28 +245,28 @@ public sealed class BreakCoach : IFeature, IBreaks
 
     /// <summary>The main status line (the tray app adds "Paused until..." itself).</summary>
     public string Line(Moment m) =>
-        _break != null ? "On a break" :
-        !m.Workday ? "Day off: no break reminders" :
-        m.DayClosed ? "Done for today" :
-        m.Meeting ? "In a Teams meeting: stand-up cards only" :
-        DateTime.Now < _holdUntil ? $"Lunch / walk: breaks resume at {_holdUntil:t}" :
-        _away ? "Away — timer resets when you're back" :
-        $"Next break in {Math.Max(1, (int)Math.Ceiling(_remaining.TotalMinutes))} min";
+        _break != null ? L.T("On a break") :
+        !m.Workday ? L.T("Day off: no break reminders") :
+        m.DayClosed ? L.T("Done for today") :
+        m.Meeting ? L.T("In a Teams meeting: stand-up cards only") :
+        DateTime.Now < _holdUntil ? L.F("Lunch / walk: breaks resume at {0}", _holdUntil.ToString("t")) :
+        _away ? L.T("Away — timer resets when you're back") :
+        L.F("Next break in {0} min", Math.Max(1, (int)Math.Ceiling(_remaining.TotalMinutes)));
 
-    public string? Status(Moment m) => $"{BreaksToday} breaks today";
+    public string? Status(Moment m) => L.F("{0} breaks today", BreaksToday);
 
     // ---------- tray menu ----------
 
     public void AddMenu(MenuBuilder menu)
     {
-        menu.Add(MenuBuilder.Actions, new ToolStripMenuItem("Take a break now", null, (_, _) => Start(null)));
-        menu.Add(MenuBuilder.Actions, new ToolStripMenuItem("Start the end-of-day workout now", null, (_, _) => Start(BreakKind.Finisher)));
+        menu.Add(MenuBuilder.Actions, new ToolStripMenuItem(L.T("Take a break now"), null, (_, _) => Start(null)));
+        menu.Add(MenuBuilder.Actions, new ToolStripMenuItem(L.T("Start the end-of-day workout now"), null, (_, _) => Start(BreakKind.Finisher)));
         menu.Add(MenuBuilder.Levels, LevelsMenu());
         menu.Add(MenuBuilder.Gear, GearMenu());
-        string Minutes(int v, int recommended) => v == recommended ? $"{v} min (recommended)" : $"{v} min";
-        menu.Add(MenuBuilder.Timing, MenuHelpers.Choice("Sit interval", new[] { 25, 30, 45, 60 }, v => Minutes(v, 30),
+        string Minutes(int v, int recommended) => v == recommended ? L.F("{0} min (recommended)", v) : L.F("{0} min", v);
+        menu.Add(MenuBuilder.Timing, MenuHelpers.Choice(L.T("Sit interval"), new[] { 25, 30, 45, 60 }, v => Minutes(v, 30),
             () => _s.Breaks.SitMinutes, v => { _s.Breaks.SitMinutes = v; _s.Save(); ResetSitTimer(); Changed?.Invoke(); }));
-        menu.Add(MenuBuilder.Timing, MenuHelpers.Choice("Break length", new[] { 2, 3, 5 }, v => Minutes(v, 3),
+        menu.Add(MenuBuilder.Timing, MenuHelpers.Choice(L.T("Break length"), new[] { 2, 3, 5 }, v => Minutes(v, 3),
             () => _s.Breaks.BreakMinutes, v => { _s.Breaks.BreakMinutes = v; _s.Save(); Changed?.Invoke(); }));
     }
 
@@ -276,7 +276,7 @@ public sealed class BreakCoach : IFeature, IBreaks
     /// </summary>
     ToolStripMenuItem LevelsMenu()
     {
-        var levels = new ToolStripMenuItem("My levels");
+        var levels = new ToolStripMenuItem(L.T("My levels"));
         levels.DropDownItems.Add(new ToolStripMenuItem("(loading)"));   // so the arrow shows
         levels.DropDownOpening += (_, _) =>
         {
@@ -287,10 +287,10 @@ public sealed class BreakCoach : IFeature, IBreaks
                 if (cur is null) continue;   // needs equipment you haven't ticked
                 var st = Ladders.State(l, _s);
                 string target = Ladders.Target(l, cur.Value.Ex, st.Dose, Ladders.AtCeiling(l, _s, cur.Value.Index));
-                var item = new ToolStripMenuItem($"{l.Family}: {cur.Value.Ex.Name}" + (target.Length > 0 ? $" · {target}" : ""));
+                var item = new ToolStripMenuItem($"{L.T(l.Family)}: {L.T(cur.Value.Ex.Name)}" + (target.Length > 0 ? $" · {target}" : ""));
                 foreach (var (index, ex) in Ladders.Available(l, _s.Training.Gear))
                 {
-                    var rung = new ToolStripMenuItem($"{index + 1}. {ex.Name}") { Checked = index == cur.Value.Index };
+                    var rung = new ToolStripMenuItem($"{index + 1}. {L.T(ex.Name)}") { Checked = index == cur.Value.Index };
                     rung.Click += (_, _) => { Ladders.SetLevel(l, _s, index); _s.Save(); };
                     item.DropDownItems.Add(rung);
                 }
@@ -299,12 +299,12 @@ public sealed class BreakCoach : IFeature, IBreaks
                 {
                     item.DropDownItems.Add(new ToolStripSeparator());
                     foreach (var (n, i) in locked)
-                        item.DropDownItems.Add(MenuHelpers.Info($"{i + 1}. {n} (needs {GearInfo.Describe(Ladders.Find(n)!.Needs & ~_s.Training.Gear)})"));
+                        item.DropDownItems.Add(MenuHelpers.Info($"{i + 1}. {L.T(n)} " + L.F("(needs {0})", GearInfo.Describe(Ladders.Find(n)!.Needs & ~_s.Training.Gear))));
                 }
                 levels.DropDownItems.Add(item);
             }
             levels.DropDownItems.Add(new ToolStripSeparator());
-            levels.DropDownItems.Add(MenuHelpers.Info("Levels change from your answers after each break"));
+            levels.DropDownItems.Add(MenuHelpers.Info(L.T("Levels change from your answers after each break")));
         };
         return levels;
     }
@@ -312,20 +312,20 @@ public sealed class BreakCoach : IFeature, IBreaks
     /// <summary>Tick what you own; exercises needing anything unticked are skipped (ladders step around them).</summary>
     ToolStripMenuItem GearMenu()
     {
-        var gearMenu = new ToolStripMenuItem("My equipment");
+        var gearMenu = new ToolStripMenuItem(L.T("My equipment"));
         foreach (var (gear, name, unlocks) in GearInfo.Items)
         {
-            var item = new ToolStripMenuItem(name) { Tag = gear, ToolTipText = "Unlocks: " + unlocks, CheckOnClick = false };
+            var item = new ToolStripMenuItem(L.T(name)) { Tag = gear, ToolTipText = L.F("Unlocks: {0}", L.T(unlocks)), CheckOnClick = false };
             item.Click += (_, _) =>
             {
                 _s.Training.Gear ^= gear;
                 _s.Save();
-                if (_s.Training.Gear.HasFlag(gear)) _notify($"{name}: unlocked", "Now in your workouts: " + unlocks + ".");
+                if (_s.Training.Gear.HasFlag(gear)) _notify(L.F("{0}: unlocked", L.T(name)), L.F("Now in your workouts: {0}.", L.T(unlocks)));
             };
             gearMenu.DropDownItems.Add(item);
         }
         gearMenu.DropDownItems.Add(new ToolStripSeparator());
-        gearMenu.DropDownItems.Add(MenuHelpers.Info("A door frame is assumed (door-frame rows)"));
+        gearMenu.DropDownItems.Add(MenuHelpers.Info(L.T("A door frame is assumed (door-frame rows)")));
         gearMenu.DropDownOpening += (_, _) =>
         {
             foreach (var i in gearMenu.DropDownItems.OfType<ToolStripMenuItem>())

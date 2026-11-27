@@ -38,7 +38,7 @@ public static class MenuHelpers
     {
         var d = t - DateTime.Now;
         if (d < TimeSpan.Zero) d = TimeSpan.Zero;
-        return d.TotalHours >= 1 ? $"{(int)d.TotalHours} h {d.Minutes} min" : $"{Math.Max(1, (int)Math.Ceiling(d.TotalMinutes))} min";
+        return d.TotalHours >= 1 ? L.F("{0} h {1} min", (int)d.TotalHours, d.Minutes) : L.F("{0} min", Math.Max(1, (int)Math.Ceiling(d.TotalMinutes)));
     }
 
     /// <summary>"8:30 AM" for 510 minutes after midnight.</summary>

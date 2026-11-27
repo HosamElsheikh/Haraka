@@ -100,9 +100,10 @@ public static class History
             water.Count > 0 ? (int)water.Average() : 0, days.Count(d => d.Workout), days.Sum(d => d.Walks), ups);
     }
 
-    public static string Describe(WeekSummary w) => w.Days == 0 ? "no data yet" :
-        $"{w.ActiveMinutes} active min · {w.Breaks} breaks" + (w.Skipped > 0 ? $" ({w.Skipped} skipped)" : "") +
-        $" · {w.Workouts} workout{(w.Workouts == 1 ? "" : "s")} · {w.Walks} walk{(w.Walks == 1 ? "" : "s")}" +
-        (w.AvgWaterMl > 0 ? $" · water {w.AvgWaterMl / 1000.0:0.0} L/day" : "") +
-        (w.LevelUps > 0 ? $" · {w.LevelUps} level-up{(w.LevelUps == 1 ? "" : "s")}" : "");
+    public static string Describe(WeekSummary w) => w.Days == 0 ? L.T("no data yet") :
+        L.F("{0} active min · {1} breaks", w.ActiveMinutes, w.Breaks) + (w.Skipped > 0 ? " " + L.F("({0} skipped)", w.Skipped) : "") +
+        " · " + (w.Workouts == 1 ? L.T("1 workout") : L.F("{0} workouts", w.Workouts)) +
+        " · " + (w.Walks == 1 ? L.T("1 walk") : L.F("{0} walks", w.Walks)) +
+        (w.AvgWaterMl > 0 ? " · " + L.F("water {0} L/day", (w.AvgWaterMl / 1000.0).ToString("0.0")) : "") +
+        (w.LevelUps > 0 ? " · " + (w.LevelUps == 1 ? L.T("1 level-up") : L.F("{0} level-ups", w.LevelUps)) : "");
 }

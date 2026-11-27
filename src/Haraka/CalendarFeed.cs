@@ -29,7 +29,8 @@ public sealed class CalendarFeed
     public CalendarFeed(Settings s) => _s = s;
 
     public bool Configured => _s.Routine.CalendarUrl.Trim().Length > 0;
-    public string Status { get; private set; } = "No calendar link set";
+    public string Status { get; private set; } = L.T("No calendar link set");
+    bool _failed;   // the last refresh failed: try again sooner
     public IReadOnlyList<BusyBlock> Blocks => _blocks;
     public event Action? Changed;
 
@@ -37,13 +38,13 @@ public sealed class CalendarFeed
     public void Tick()
     {
         if (!Configured || _fetching) return;
-        var wait = Status.StartsWith("Couldn't", StringComparison.Ordinal) ? TimeSpan.FromMinutes(2) : TimeSpan.FromMinutes(15);
+        var wait = _failed ? TimeSpan.FromMinutes(2) : TimeSpan.FromMinutes(15);
         if (DateTime.Now - _lastTry >= wait) _ = RefreshAsync();
     }
 
     public async Task RefreshAsync()
     {
-        if (!Configured) { _blocks = new(); Status = "No calendar link set"; Changed?.Invoke(); return; }
+        if (!Configured) { _blocks = new(); _failed = false; Status = L.T("No calendar link set"); Changed?.Invoke(); return; }
         _fetching = true;
         _lastTry = DateTime.Now;
         try
@@ -51,19 +52,22 @@ public sealed class CalendarFeed
             string url = _s.Routine.CalendarUrl.Trim();
             if (url.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url["webcal://".Length..];
             string ics = await Http.GetStringAsync(url);
-            if (!ics.Contains("BEGIN:VCALENDAR", StringComparison.Ordinal)) { Status = "Couldn't read the calendar (not an ICS link?)"; return; }
+            if (!ics.Contains("BEGIN:VCALENDAR", StringComparison.Ordinal)) { _failed = true; Status = L.T("Couldn't read the calendar (not an ICS link?)"); return; }
             var today = DateTime.Today;
             _blocks = await Task.Run(() => Parse(ics, today.AddDays(-1), today.AddDays(3)));
             int n = _blocks.Count(b => b.Start.Date == today);
-            Status = $"Calendar: {n} busy block{(n == 1 ? "" : "s")} today · updated {DateTime.Now:t}";
+            _failed = false;
+            Status = (n == 1 ? L.T("Calendar: 1 busy block today") : L.F("Calendar: {0} busy blocks today", n)) + " · " + L.F("updated {0}", DateTime.Now.ToString("t"));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            Status = "Couldn't reach the calendar (offline?)";
+            _failed = true;
+            Status = L.T("Couldn't reach the calendar (offline?)");
         }
         catch
         {
-            Status = "Couldn't read the calendar";
+            _failed = true;
+            Status = L.T("Couldn't read the calendar");
         }
         finally
         {
@@ -363,7 +367,8 @@ public sealed class LinkPrompt : Form
 
     public LinkPrompt(string current)
     {
-        Text = "Calendar: free/busy link";
+        Text = L.T("Calendar: free/busy link");
+        RightToLeft = L.Rtl ? RightToLeft.Yes : RightToLeft.No;
         Icon = AppIcon.Shared;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -372,14 +377,12 @@ public sealed class LinkPrompt : Form
         ClientSize = new Size(460, 176);
         var label = new Label
         {
-            Text = "In Outlook on the web: Settings → Calendar → Shared calendars → Publish a calendar. Pick your calendar and " +
-                   "\"Can view when I'm busy\", then copy the ICS link and paste it here. Only busy times are read; the link " +
-                   "stays on this PC. Leave empty to remove it.",
+            Text = L.T("In Outlook on the web: Settings → Calendar → Shared calendars → Publish a calendar. Pick your calendar and \"Can view when I'm busy\", then copy the ICS link and paste it here. Only busy times are read; the link stays on this PC. Leave empty to remove it."),
             AutoSize = false, Bounds = new Rectangle(12, 10, 436, 74),
         };
         _box = new TextBox { Text = current, Bounds = new Rectangle(12, 92, 436, 24) };
-        var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, Bounds = new Rectangle(292, 136, 75, 28) };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(373, 136, 75, 28) };
+        var ok = new Button { Text = L.T("Save"), DialogResult = DialogResult.OK, Bounds = new Rectangle(292, 136, 75, 28) };
+        var cancel = new Button { Text = L.T("Cancel"), DialogResult = DialogResult.Cancel, Bounds = new Rectangle(373, 136, 75, 28) };
         Controls.AddRange(new Control[] { label, _box, ok, cancel });
         AcceptButton = ok;
         CancelButton = cancel;
@@ -388,7 +391,7 @@ public sealed class LinkPrompt : Form
             string v = Link;
             if (v.Length > 0 && !v.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !v.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(this, "That doesn't look like a calendar link (it should start with https:// or webcal://).", "Calendar",
+                MessageBox.Show(this, L.T("That doesn't look like a calendar link (it should start with https:// or webcal://)."), L.T("Calendar"),
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 DialogResult = DialogResult.None;
             }

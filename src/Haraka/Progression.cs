@@ -183,14 +183,20 @@ public static class Ladders
     public static string Target(Ladder l, Exercise e, int dose, bool ceiling)
     {
         if (l.Slot == LadderSlot.Pelvic) return "";
-        string side = e.TwoSided ? " per side" : "";
+        bool perSide = e.TwoSided;
         if (e.Hold)
         {
-            int[] holds = e.TwoSided ? new[] { 15, 20, 25 } : new[] { 20, 30, 40 };
-            return $"hold {holds[Math.Clamp(dose, 0, 2)]} s{side}";
+            int[] holds = perSide ? new[] { 15, 20, 25 } : new[] { 20, 30, 40 };
+            int sec = holds[Math.Clamp(dose, 0, 2)];
+            return perSide ? L.F("hold {0} s per side", sec) : L.F("hold {0} s", sec);
         }
-        if (ceiling && dose >= l.Doses - 1) return $"8 reps{side}, 3-second lowering";
-        return dose switch { 0 => $"5 slow reps{side}", 1 => $"6-7 slow reps{side}", _ => $"8 slow reps{side}" };
+        if (ceiling && dose >= l.Doses - 1) return perSide ? L.T("8 reps per side, 3-second lowering") : L.T("8 reps, 3-second lowering");
+        return (dose, perSide) switch
+        {
+            (0, false) => L.T("5 slow reps"), (0, true) => L.T("5 slow reps per side"),
+            (1, false) => L.T("6-7 slow reps"), (1, true) => L.T("6-7 slow reps per side"),
+            (_, false) => L.T("8 slow reps"), (_, true) => L.T("8 slow reps per side"),
+        };
     }
 
     /// <summary>True when there is no harder rung you can do (top of the ladder, or the next one needs equipment).</summary>
@@ -283,21 +289,21 @@ public static class Ladders
         var now = Clamp(l, s.Training.Gear, after)!.Value;
         bool ceiling = AtCeiling(l, s, now.Index);
 
-        if (now.Index > before.Value.Index) return $"Next time: {now.Ex.Name} ↑";
-        if (now.Index < before.Value.Index) return $"Next time: easier, {now.Ex.Name} ↓";
+        if (now.Index > before.Value.Index) return L.F("Next time: {0} ↑", L.T(now.Ex.Name));
+        if (now.Index < before.Value.Index) return L.F("Next time: easier, {0} ↓", L.T(now.Ex.Name));
         string target = Target(l, now.Ex, after.Dose, ceiling);
-        if (after.Dose > beforeDose) return $"Next time: {target} ↑";
-        if (after.Dose < beforeDose) return $"Next time: {target} ↓ (easing off)";
+        if (after.Dose > beforeDose) return L.F("Next time: {0} ↑", target);
+        if (after.Dose < beforeDose) return L.F("Next time: {0} ↓ (easing off)", target);
         if ((Feel)after.DayFeel == Feel.Hard)
-            return after.Hard >= 1 ? "Noted. Same next time; another hard day and it eases off." : "Same next time.";
+            return after.Hard >= 1 ? L.T("Noted. Same next time; another hard day and it eases off.") : L.T("Same next time.");
 
         // Good day, no change yet.
         bool topDose = after.Dose >= l.Doses - 1;
         if (topDose && ceiling) return MaxedOutHint(l, s.Training.Gear);
         int left = Math.Max(1, l.GoodDaysToAdvance - after.Good);
         if (topDose && after.Good >= l.GoodDaysToAdvance)
-            return "Ready for the next step: it unlocks in a day or two.";
-        return $"Same next time · {left} more good day{(left == 1 ? "" : "s")} to step up";
+            return L.T("Ready for the next step: it unlocks in a day or two.");
+        return left == 1 ? L.T("Same next time · 1 more good day to step up") : L.F("Same next time · {0} more good days to step up", left);
     }
 
     /// <summary>"You've topped out" message, naming the equipment that unlocks the next rung (if any).</summary>
@@ -305,8 +311,8 @@ public static class Ladders
     {
         foreach (var name in l.StepNames)
             if (Find(name) is Exercise e && (e.Needs & ~have) != 0)
-                return $"Top of what you can do here: {GearInfo.Describe(e.Needs & ~have)} would unlock {e.Name}.";
-        return "Top of this progression: keep the reps slow and controlled.";
+                return L.F("Top of what you can do here: {0} would unlock {1}.", GearInfo.Describe(e.Needs & ~have), L.T(e.Name));
+        return L.T("Top of this progression: keep the reps slow and controlled.");
     }
 
     /// <summary>Sets a ladder by hand (tray menu → My levels).</summary>
