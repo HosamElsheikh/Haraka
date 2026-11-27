@@ -9,9 +9,9 @@ jobs:
   build-and-test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
 
@@ -24,7 +24,7 @@ jobs:
       - name: Publish the exe
         run: dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Haraka
           path: publish/Haraka.exe

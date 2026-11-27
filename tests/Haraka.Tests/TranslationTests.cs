@@ -39,15 +39,57 @@ public sealed class TranslationTests
 
     static readonly Regex Placeholder = new(@"\{\d+\}", RegexOptions.Compiled);
 
+    static IEnumerable<string> Holes(string s) => Placeholder.Matches(s).Select(x => x.Value).OrderBy(x => x);
+
+    /// <summary>
+    /// Same placeholders as the English. Plural versions ("zero|one|two|few|many|other") come in sixes; each may leave a
+    /// number out ("دقيقة واحدة") but never add one, and the last ("other") has them all.
+    /// </summary>
+    static bool PlaceholdersFit(string english, string translation)
+    {
+        if (!translation.Contains('|')) return Holes(english).SequenceEqual(Holes(translation));
+        var forms = translation.Split('|');
+        var all = Holes(english).ToHashSet();
+        return forms.Length == 6 && forms.All(f => Holes(f).All(all.Contains)) && Holes(english).SequenceEqual(Holes(forms[^1]));
+    }
+
+    [Theory]
+    [InlineData(0, "لا دقائق")]
+    [InlineData(1, "دقيقة واحدة")]
+    [InlineData(2, "دقيقتان")]
+    [InlineData(5, "5 دقائق")]
+    [InlineData(10, "10 دقائق")]
+    [InlineData(15, "15 دقيقة")]
+    [InlineData(100, "100 دقيقة")]
+    [InlineData(103, "103 دقائق")]
+    public void Arabic_counts_use_the_right_plural(int n, string expected)
+    {
+        const string forms = "لا دقائق|دقيقة واحدة|دقيقتان|{0} دقائق|{0} دقيقة|{0} دقيقة";
+        Assert.Equal(expected, string.Format(L.Plural(forms, n), n));
+    }
+
+    [Fact]
+    public void Arabic_breaks_today_read_naturally()
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            L.Init("ar");
+            Assert.Equal("استراحتان اليوم", L.F("{0} breaks today", 2));
+            Assert.Equal("4 استراحات اليوم", L.F("{0} breaks today", 4));
+            Assert.Equal("12 استراحة اليوم", L.F("{0} breaks today", 12));
+            Assert.Equal("الظهر بعد 10 دقائق", L.F("{0} in {1} minutes", "الظهر", 10));   // the count is the first number, not {0}
+        }
+        finally { L.Init("en"); System.Globalization.CultureInfo.CurrentCulture = culture; }   // Arabic also changes the AM/PM markers
+    }
+
     [Fact]
     public void Every_text_has_an_Arabic_translation_with_the_same_placeholders()
     {
         var arabic = L.Load("ar");
         var keys = KeysInCode().Concat(KeysInData()).Distinct().ToList();
         var missing = keys.Where(k => !arabic.TryGetValue(k, out var t) || string.IsNullOrWhiteSpace(t)).ToList();
-        var badPlaceholders = keys.Where(k => arabic.TryGetValue(k, out var t) && t.Length > 0 &&
-            !Placeholder.Matches(k).Select(x => x.Value).OrderBy(x => x).SequenceEqual(Placeholder.Matches(t).Select(x => x.Value).OrderBy(x => x)))
-            .ToList();
+        var badPlaceholders = keys.Where(k => arabic.TryGetValue(k, out var t) && t.Length > 0 && !PlaceholdersFit(k, t)).ToList();
 
         if (missing.Count > 0)   // for the translator: the exact missing texts
             File.WriteAllText(Path.Combine(Path.GetTempPath(), "haraka-missing-ar.json"),

@@ -324,7 +324,7 @@ public sealed class BreakForm : Form
                 new Rectangle(pad, S(26), w - 2 * pad, S(22)), Accent, FarSide);
 
         var step = _steps[_index];
-        string title = _finished ? L.T("Nice work!") : step.Prep ? L.F("Up next: {0}", step.Title) : step.Title;
+        string title = _finished ? (_kind == BreakKind.Game ? L.T("Good game!") : L.T("Nice work!")) : step.Prep ? L.F("Up next: {0}", step.Title) : step.Title;
         string body = _finished && _ratings.Count > 0
             ? L.T("How did these feel? Your answers pick next time's version (Really easy = harder next time, Hard = easier).")
             : _finished && _kind == BreakKind.Finisher

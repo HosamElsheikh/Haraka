@@ -2,6 +2,9 @@ namespace Haraka;
 
 internal static class Program
 {
+    /// <summary>This copy was started by the crash handler.</summary>
+    internal static bool Restarted;
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -126,11 +129,23 @@ internal static class Program
             catch (ArgumentException) { /* already gone */ }
         }
 
+        // "--restarted": started again after a crash (see Crash.cs); the tray app says so once it's up.
+        Restarted = args.Contains("--restarted");
+
         using var mutex = new Mutex(true, @"Local\Haraka-Reminder-SingleInstance", out bool isNew);
         if (!isNew) return;
 
+        Crash.Install();
         ApplicationConfiguration.Initialize();
-        Application.Run(new TrayApp());
+        var tray = new TrayApp();
+        // Haraka.exe --crash-test  → starts normally, then crashes on purpose after 5 s (checks the log and the restart).
+        if (args.Contains("--crash-test"))
+        {
+            var t = new System.Windows.Forms.Timer { Interval = 5000 };
+            t.Tick += (_, _) => { t.Stop(); throw new InvalidOperationException("Crash test (--crash-test): not a real problem"); };
+            t.Start();
+        }
+        Application.Run(tray);
     }
 }
 

@@ -107,7 +107,9 @@ public sealed class TrayApp : ApplicationContext
         _tick.Tick += (_, _) => Tick();
         _tick.Start();
 
-        if (firstRun)
+        if (Program.Restarted)
+            Notify(L.T("Haraka restarted after a problem"), L.F("What happened is in {0}", Crash.LogPath));
+        else if (firstRun)
             Notify(L.T("Haraka is running"),
                 L.F("I'll remind you to move every {0} minutes and start with Windows. Right-click the tray icon for options.", _s.Breaks.SitMinutes));
     }

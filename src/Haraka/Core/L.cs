@@ -54,8 +54,33 @@ public static class L
     public static string T(string english) =>
         _table.TryGetValue(english, out var t) && t.Length > 0 ? t : english;
 
-    public static string F(string english, params object[] args) =>
-        string.Format(CultureInfo.CurrentCulture, T(english), args);
+    /// <summary>
+    /// A text with values. A translation may hold one version per plural form, separated by "|", in the order
+    /// zero|one|two|few|many|other (Arabic: لا دقائق|دقيقة واحدة|دقيقتان|{0} دقائق|{0} دقيقة|{0} دقيقة); the first
+    /// whole-number value picks the form.
+    /// </summary>
+    public static string F(string english, params object[] args)
+    {
+        var text = T(english);
+        if (text.Contains('|'))
+            text = Plural(text, args.FirstOrDefault(a => a is int or long) is { } n ? Convert.ToInt64(n, CultureInfo.InvariantCulture) : null);
+        return string.Format(CultureInfo.CurrentCulture, text, args);
+    }
+
+    /// <summary>Picks the version for n from "zero|one|two|few|many|other" (no number: "other").</summary>
+    internal static string Plural(string forms, long? n)
+    {
+        var f = forms.Split('|');
+        return f.Length == 6 && n is long v ? f[ArabicForm(v)] : f[^1];
+    }
+
+    /// <summary>Arabic plural form (Unicode CLDR): 0 zero, 1 one, 2 two, 3–10 few, 11–99 many, else other (by the last two digits).</summary>
+    internal static int ArabicForm(long n)
+    {
+        n = Math.Abs(n);
+        long m = n % 100;
+        return n == 0 ? 0 : n == 1 ? 1 : n == 2 ? 2 : m is >= 3 and <= 10 ? 3 : m is >= 11 and <= 99 ? 4 : 5;
+    }
 
     /// <summary>A day of the week in the interface language.</summary>
     public static string Day(DayOfWeek d) =>

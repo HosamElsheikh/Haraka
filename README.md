@@ -296,5 +296,9 @@ lists what each break contains, `--settings-upgrade <in> <out>` upgrades a setti
 `--break-preview <folder> [kind]`, `--water-preview <folder>`, `--toast-preview <folder>` and `--azkar-preview <folder>`
 render the windows, `--water-sound <file.wav>` saves the water sound, `--prayer-times <file> [lat lon [method]]` writes
 today's prayer times, `--meeting-check <file>` says whether a Teams meeting is detected, `--athan-check <file>` checks
-your athan recording, and `--smoke <file>` starts the tray app briefly (never saving anything) and lists every menu.
+your athan recording, `--smoke <file>` starts the tray app briefly (never saving anything) and lists every menu, and
+`--crash-test` starts Haraka and crashes it on purpose after 5 seconds, to check the crash log and the restart.
+
+**If Haraka crashes** it writes what happened to `%APPDATA%\Haraka\crash.log`, starts itself again and says so in a
+notification. After three crashes within ten minutes it stops restarting, so it can't loop.
 Put `--lang ar` (or `--lang en`) first to run any of them in that language, e.g. `--lang ar --toast-preview out`.
