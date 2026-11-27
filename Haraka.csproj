@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Haraka</AssemblyName>
+    <RootNamespace>Haraka</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Azkar text (from islambook.com) and its Quran font, built into the exe. -->
+    <EmbeddedResource Include="AzkarText\morning.json" LogicalName="Haraka.AzkarText.morning.json" />
+    <EmbeddedResource Include="AzkarText\evening.json" LogicalName="Haraka.AzkarText.evening.json" />
+    <EmbeddedResource Include="AzkarText\KFGQPC-HAFS-Uthmanic-v3.ttf" LogicalName="Haraka.AzkarText.KFGQPC-HAFS-Uthmanic-v3.ttf" />
+  </ItemGroup>
+</Project>

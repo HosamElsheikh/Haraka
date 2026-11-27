@@ -1,0 +1,8 @@
+# Text files: normalized to LF in the repository, checked out with Windows line endings.
+* text=auto eol=crlf
+
+# Never touch these bytes.
+*.ttf binary
+*.ico binary
+*.png binary
+*.mp3 binary

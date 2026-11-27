@@ -1,0 +1,416 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Haraka;
+
+public enum Prayer { Fajr, Dhuhr, Asr, Maghrib, Isha }
+
+/// <summary>A calculation method: the sun's angle below the horizon for Fajr and Isha (or Isha a fixed time after Maghrib).</summary>
+public sealed record PrayerMethod(string Name, double FajrAngle, double IshaAngle, int IshaMinutesAfterMaghrib = 0);
+
+public sealed record PrayerDay(DateTime Fajr, DateTime Sunrise, DateTime Dhuhr, DateTime Asr, DateTime Maghrib, DateTime Isha)
+{
+    public DateTime this[Prayer p] => p switch
+    {
+        Prayer.Fajr => Fajr, Prayer.Dhuhr => Dhuhr, Prayer.Asr => Asr, Prayer.Maghrib => Maghrib, _ => Isha,
+    };
+}
+
+/// <summary>
+/// Prayer times worked out on the PC from your location and the sun's position (the standard astronomical method used by
+/// PrayTimes.org), so there is no web service to depend on. Asr uses the standard (Shafi'i/Maliki/Hanbali) shadow length.
+/// </summary>
+public static class PrayerTimes
+{
+    public static readonly PrayerMethod[] Methods =
+    {
+        new("Kuwait", 18, 17.5),
+        new("Muslim World League", 18, 17),
+        new("Egyptian", 19.5, 17.5),
+        new("Umm al-Qura (Makkah)", 18.5, 0, 90),
+        new("Karachi", 18, 18),
+        new("ISNA (North America)", 15, 15),
+    };
+
+    public static PrayerMethod Find(string name) => Methods.FirstOrDefault(m => m.Name == name) ?? Methods[1];
+
+    public const string Auto = "Auto";
+
+    /// <summary>The method to use: the one you picked, or (Auto) the usual one for the country of your location.</summary>
+    public static PrayerMethod Resolve(string setting, string placeName)
+    {
+        if (setting != Auto && Methods.Any(m => m.Name == setting)) return Find(setting);
+        string country = placeName.Contains(',') ? placeName[(placeName.LastIndexOf(',') + 1)..].Trim() : placeName.Trim();
+        return country switch
+        {
+            "Egypt" => Find("Egyptian"),
+            "Kuwait" => Find("Kuwait"),
+            "Saudi Arabia" => Find("Umm al-Qura (Makkah)"),
+            "Pakistan" or "India" or "Bangladesh" or "Afghanistan" => Find("Karachi"),
+            "United States" or "Canada" => Find("ISNA (North America)"),
+            _ => Find("Muslim World League"),
+        };
+    }
+
+    static double Rad(double d) => d * Math.PI / 180;
+    static double Deg(double r) => r * 180 / Math.PI;
+    static double Fix(double a, double b) { a -= b * Math.Floor(a / b); return a < 0 ? a + b : a; }
+
+    static double Julian(int y, int m, int d)
+    {
+        if (m <= 2) { y--; m += 12; }
+        double a = Math.Floor(y / 100.0), b = 2 - a + Math.Floor(a / 4);
+        return Math.Floor(365.25 * (y + 4716)) + Math.Floor(30.6001 * (m + 1)) + d + b - 1524.5;
+    }
+
+    /// <summary>Declination (degrees) and equation of time (hours) for a Julian date.</summary>
+    static (double Decl, double Eqt) Sun(double jd)
+    {
+        double d = jd - 2451545.0;
+        double g = Fix(357.529 + 0.98560028 * d, 360);
+        double q = Fix(280.459 + 0.98564736 * d, 360);
+        double l = Fix(q + 1.915 * Math.Sin(Rad(g)) + 0.020 * Math.Sin(Rad(2 * g)), 360);
+        double e = 23.439 - 0.00000036 * d;
+        double ra = Fix(Deg(Math.Atan2(Math.Cos(Rad(e)) * Math.Sin(Rad(l)), Math.Cos(Rad(l)))) / 15, 24);
+        return (Deg(Math.Asin(Math.Sin(Rad(e)) * Math.Sin(Rad(l)))), q / 15 - ra);
+    }
+
+    /// <summary>All of the day's times for a place. date: the local calendar day; utcOffset: that day's offset from UTC.</summary>
+    public static PrayerDay Compute(DateTime date, double lat, double lon, TimeSpan utcOffset, PrayerMethod method)
+    {
+        double jd = Julian(date.Year, date.Month, date.Day) - lon / 360;
+        double MidDay(double t) => Fix(12 - Sun(jd + t).Eqt, 24);
+        double AngleTime(double angle, double t, bool before)
+        {
+            double decl = Sun(jd + t).Decl;
+            double term = (-Math.Sin(Rad(angle)) - Math.Sin(Rad(decl)) * Math.Sin(Rad(lat))) / (Math.Cos(Rad(decl)) * Math.Cos(Rad(lat)));
+            double h = Deg(Math.Acos(Math.Clamp(term, -1, 1))) / 15;
+            return MidDay(t) + (before ? -h : h);
+        }
+        double AsrTime(double t)
+        {
+            double decl = Sun(jd + t).Decl;
+            double angle = -Deg(Math.Atan(1 / (1 + Math.Tan(Rad(Math.Abs(lat - decl))))));
+            return AngleTime(angle, t, before: false);
+        }
+
+        // Two passes: the sun's position at the prayer itself, not at a guess, decides the time.
+        double fajr = 5, sunrise = 6, dhuhr = 12, asr = 13, sunset = 18, isha = 18;
+        for (int i = 0; i < 2; i++)
+        {
+            fajr = AngleTime(method.FajrAngle, fajr / 24, before: true);
+            sunrise = AngleTime(0.833, sunrise / 24, before: true);
+            dhuhr = MidDay(dhuhr / 24);
+            asr = AsrTime(asr / 24);
+            sunset = AngleTime(0.833, sunset / 24, before: false);
+            isha = method.IshaMinutesAfterMaghrib > 0 ? sunset + method.IshaMinutesAfterMaghrib / 60.0
+                                                      : AngleTime(method.IshaAngle, isha / 24, before: false);
+        }
+
+        double shift = utcOffset.TotalHours - lon / 15;
+        DateTime At(double hours) => date.Date.AddMinutes(Math.Round((hours + shift) * 60));
+        return new PrayerDay(At(fajr), At(sunrise), At(dhuhr), At(asr), At(sunset), At(isha));
+    }
+}
+
+/// <summary>
+/// Plays your own athan recording (mp3, wav, wma...) through Windows' built-in media playback, which can be stopped at any
+/// time. With no recording it plays a soft chime; no athan recording is bundled with the app.
+/// </summary>
+public static class AthanPlayer
+{
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+    static extern int mciSendString(string command, StringBuilder? result, int resultLength, IntPtr callback);
+
+    static bool _open, _chime;
+    static DateTime _chimeEnds;
+
+    /// <summary>The recording to use: the one picked in the tray menu, else athan.mp3/.wav/.wma in the settings folder or next to the exe.</summary>
+    public static string? FindFile(Settings s)
+    {
+        if (s.AthanFile.Length > 0 && File.Exists(s.AthanFile)) return s.AthanFile;
+        foreach (var dir in new[] { Settings.Folder, AppContext.BaseDirectory })
+            foreach (var ext in new[] { ".mp3", ".wav", ".wma", ".m4a" })
+            {
+                var p = Path.Combine(dir, "athan" + ext);
+                if (File.Exists(p)) return p;
+            }
+        return null;
+    }
+
+    public static bool IsPlaying
+    {
+        get
+        {
+            if (_chime) return DateTime.Now < _chimeEnds;
+            if (!_open) return false;
+            var sb = new StringBuilder(64);
+            return mciSendString("status athan mode", sb, sb.Capacity, IntPtr.Zero) == 0 && sb.ToString() == "playing";
+        }
+    }
+
+    static int Send(string command) => mciSendString(command, null, 0, IntPtr.Zero);
+
+    static System.Windows.Forms.Timer? _fade;
+
+    /// <summary>
+    /// Plays the athan. meeting = quietly (your meeting volume) and only the opening "الله أكبر الله أكبر": the first few
+    /// seconds of the recording (your meeting length), fading out over the last 1.5 s.
+    /// </summary>
+    /// <returns>true if it is playing a recording, false if it fell back to the chime.</returns>
+    public static bool Play(Settings s, bool meeting)
+    {
+        Stop();
+        var file = FindFile(s);
+        if (file is not null && Open(file))
+        {
+            int volume = meeting ? Math.Clamp(s.AthanMeetingVolume, 5, 100) * 10 : 1000;   // MCI volume: 0..1000
+            Send($"setaudio athan volume to {volume}");
+            Send("set athan time format milliseconds");
+            if (meeting)
+            {
+                int ms = Math.Clamp(s.AthanMeetingSeconds, 3, 60) * 1000;
+                if (Send($"play athan from 0 to {ms}") == 0) { FadeOut(volume, ms); return true; }
+            }
+            else if (Send("play athan") == 0) return true;
+            Stop();
+        }
+        Sounds.PlayPrayerChime(quiet: meeting);
+        _chime = true;
+        _chimeEnds = DateTime.Now.AddSeconds(meeting ? 3 : 9);
+        return false;
+    }
+
+    /// <summary>
+    /// Opens the recording with the DirectShow player ("mpegvideo"), which plays mp3/wav/wma and supports volume; if that
+    /// fails, lets Windows pick a player for the extension (no volume control then).
+    /// </summary>
+    static bool Open(string file)
+    {
+        _open = Send($"open \"{file}\" type mpegvideo alias athan") == 0 || Send($"open \"{file}\" alias athan") == 0;
+        return _open;
+    }
+
+    /// <summary>Lowers the volume to nothing over the last 1.5 s before the clip ends, so the cut isn't abrupt.</summary>
+    static void FadeOut(int volume, int endMs)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        _fade = new System.Windows.Forms.Timer { Interval = 100 };
+        _fade.Tick += (_, _) =>
+        {
+            double left = endMs - clock.Elapsed.TotalMilliseconds;
+            if (left <= 0) { Stop(); return; }
+            if (left < 1500) Send($"setaudio athan volume to {(int)(volume * left / 1500)}");
+        };
+        _fade.Start();
+    }
+
+    /// <summary>Haraka.exe --athan-check: opens the recording exactly as at prayer time (without playing it) and reports it.</summary>
+    public static string Check(Settings s)
+    {
+        var file = FindFile(s);
+        if (file is null) return "No athan recording found: the bell chime would play.";
+        Stop();
+        if (!Open(file)) return $"Windows could not open {file}: the bell chime would play instead.";
+        Send("set athan time format milliseconds");
+        var sb = new StringBuilder(64);
+        mciSendString("status athan length", sb, sb.Capacity, IntPtr.Zero);
+        bool volume = Send("setaudio athan volume to 250") == 0;
+        Stop();
+        long.TryParse(sb.ToString(), out long ms);
+        return $"Recording: {file}\nLength: {ms / 1000.0:0.0} s\nVolume control (quiet meeting athan): {(volume ? "works" : "NOT available")}\n" +
+               $"In meetings: first {s.AthanMeetingSeconds} s at {s.AthanMeetingVolume}% volume";
+    }
+
+    public static void Stop()
+    {
+        _fade?.Stop();
+        _fade?.Dispose();
+        _fade = null;
+        if (_open)
+        {
+            Send("stop athan");
+            Send("close athan");
+            _open = false;
+        }
+        _chime = false;
+    }
+}
+
+/// <summary>
+/// Announces each of the five prayers when its time comes: a small card in the corner and the athan. In a meeting (or while
+/// you have reminders paused) the athan plays quietly and only its opening "الله أكبر الله أكبر". A prayer is announced at most once a day, and
+/// only if the app was running when its time came (not for times that already passed before you started the PC).
+/// </summary>
+public sealed class PrayerCoach
+{
+    static readonly Dictionary<Prayer, string> Arabic = new()
+    {
+        [Prayer.Fajr] = "الفجر", [Prayer.Dhuhr] = "الظهر", [Prayer.Asr] = "العصر", [Prayer.Maghrib] = "المغرب", [Prayer.Isha] = "العشاء",
+    };
+    static readonly TimeSpan Window = TimeSpan.FromMinutes(3);
+
+    readonly Settings _s;
+    InfoToast? _toast;
+    PrayerDay? _day;
+    string _dayKey = "";
+
+    public event Action? Changed;
+
+    public PrayerCoach(Settings s) => _s = s;
+
+    static string Today => DateTime.Now.ToString("yyyy-MM-dd");
+
+    /// <summary>Where the times are for: the location the water reminders found (or the city you typed there).</summary>
+    public string PlaceName => _s.WaterPlace.Length > 0 ? _s.WaterPlace : "not found yet (needs an internet connection once)";
+
+    public PrayerMethod Method => PrayerTimes.Resolve(_s.AthanMethod, _s.WaterPlace);
+
+    /// <summary>Today's times for your cached location and method (recalculated when any of those change); null until a location is known.</summary>
+    public PrayerDay? TodayTimes()
+    {
+        if (_s.WaterPlace.Length == 0) return null;
+        var method = Method;
+        string key = $"{Today}|{_s.WaterLat:0.###}|{_s.WaterLon:0.###}|{method.Name}";
+        if (_day is null || key != _dayKey)
+        {
+            var now = DateTime.Now;
+            _day = PrayerTimes.Compute(now, _s.WaterLat, _s.WaterLon, TimeZoneInfo.Local.GetUtcOffset(now), method);
+            _dayKey = key;
+        }
+        return _day;
+    }
+
+    /// <summary>The next prayer still to come today (null after Isha, or before a location is known).</summary>
+    public (Prayer Prayer, DateTime At)? Next()
+    {
+        if (TodayTimes() is not PrayerDay day) return null;
+        var now = DateTime.Now;
+        foreach (var p in Enum.GetValues<Prayer>())
+            if (day[p] > now) return (p, day[p]);
+        return null;
+    }
+
+    bool Done(Prayer p) => _s.AthanDay == Today && _s.AthanDone.Split(',').Contains(p.ToString());
+
+    void MarkDone(Prayer p)
+    {
+        if (_s.AthanDay != Today) { _s.AthanDay = Today; _s.AthanDone = ""; }
+        _s.AthanDone = _s.AthanDone.Length == 0 ? p.ToString() : _s.AthanDone + "," + p;
+        _s.Save();
+    }
+
+    /// <summary>On Fridays Dhuhr is Jumu'ah.</summary>
+    public static string Name(Prayer p, DateTime day) => p == Prayer.Dhuhr && day.DayOfWeek == DayOfWeek.Friday ? "Jumu'ah" : p.ToString();
+    static string ArabicName(Prayer p, DateTime day) => p == Prayer.Dhuhr && day.DayOfWeek == DayOfWeek.Friday ? "الجمعة" : Arabic[p];
+
+    bool Enabled(Prayer p) => _s.AthanEnabled && (_s.AthanPrayers & (1 << (int)p)) != 0;
+
+    /// <summary>
+    /// A prayer you have the athan on for comes within `span` (the tray app holds an exercise break then: you'll be up
+    /// for the prayer anyway, and a break right before it would just be interrupted).
+    /// </summary>
+    public bool PrayerWithin(TimeSpan span)
+    {
+        if (TodayTimes() is not PrayerDay day) return false;
+        var now = DateTime.Now;
+        return Enum.GetValues<Prayer>().Any(p => Enabled(p) && day[p] > now && day[p] - now <= span);
+    }
+
+    /// <summary>How long before a prayer the heads-up comes (Friday's Dhuhr uses the Jumu'ah setting).</summary>
+    TimeSpan HeadsUpLead(Prayer p, DateTime day)
+    {
+        int min = p == Prayer.Dhuhr && day.DayOfWeek == DayOfWeek.Friday && _s.JumuahHeadsUpMinutes > 0
+            ? _s.JumuahHeadsUpMinutes : _s.PrayerHeadsUpMinutes;
+        return TimeSpan.FromMinutes(Math.Max(0, min));
+    }
+
+    InfoToast? _headsUp;
+    readonly HashSet<Prayer> _headsUpDone = new();
+    string _headsUpDay = "";
+
+    /// <summary>Called every second. quiet = in a meeting or reminders paused: a quiet, short athan (first takbir only).</summary>
+    public void Tick(bool quiet)
+    {
+        if (!_s.AthanEnabled || TodayTimes() is not PrayerDay day) return;
+        var now = DateTime.Now;
+        if (_headsUpDay != Today) { _headsUpDay = Today; _headsUpDone.Clear(); }
+
+        // The heads-up: "Dhuhr in 10 minutes", so you can wrap up a call or a task.
+        if (_toast is null && _headsUp is null)
+            foreach (var p in Enum.GetValues<Prayer>())
+            {
+                if (!Enabled(p) || _headsUpDone.Contains(p) || Done(p)) continue;
+                var lead = HeadsUpLead(p, now);
+                var left = day[p] - now;
+                if (lead > TimeSpan.Zero && left <= lead && left > TimeSpan.FromMinutes(1))
+                {
+                    _headsUpDone.Add(p);
+                    HeadsUp(p, day[p], left, quiet);
+                    break;
+                }
+            }
+
+        if (_toast is not null) return;
+        foreach (var p in Enum.GetValues<Prayer>())
+        {
+            if (!Enabled(p) || Done(p)) continue;
+            var at = day[p];
+            if (now >= at && now - at <= Window)
+            {
+                MarkDone(p);
+                _headsUp?.Close();   // the heads-up has done its job
+                Announce(p, at, quiet, test: false);
+                return;
+            }
+        }
+    }
+
+    void HeadsUp(Prayer p, DateTime at, TimeSpan left, bool quiet)
+    {
+        int minutes = (int)Math.Round(left.TotalMinutes);
+        string name = Name(p, at);
+        string body = name == "Jumu'ah"
+            ? $"Dhuhr is at {at:t}. Time to get ready for Jumu'ah."
+            : $"At {at:t}. A good moment to wrap up what you're doing.";
+        if (quiet) body += " You're in a meeting: plan your exit.";
+        if (!quiet) Sounds.PlayAzkarChime();
+        _headsUp = new InfoToast(InfoToast.Gold, $"{name} in {minutes} minutes  ·  {ArabicName(p, at)}", body, "",
+            new[] { "OK" }, InfoToast.Crescent, autoCloseSeconds: 45);
+        _headsUp.FormClosed += (_, _) => _headsUp = null;
+        _headsUp.Show();
+    }
+
+    /// <summary>Tray menu → Test: sounds the athan now (meeting: the quiet, short version) to check volume and length.</summary>
+    public void Test(bool meeting = false)
+    {
+        _toast?.Close();   // a test (or prayer) card still open: replace it, so picking another length re-tests straight away
+        Announce(Prayer.Dhuhr, DateTime.Now, quiet: meeting, test: true);
+    }
+
+    public void Close() { _headsUp?.Close(); _toast?.Close(); AthanPlayer.Stop(); }
+
+    void Announce(Prayer p, DateTime at, bool quiet, bool test)
+    {
+        if (_toast is not null) return;
+        string name = Name(p, at);
+        bool hasRecording = AthanPlayer.FindFile(_s) is not null;
+        AthanPlayer.Play(_s, meeting: quiet);   // a recording, or the chime if there is none
+
+        string body = test ? (quiet ? "Test of the meeting athan (quiet, first takbir only)." : "This is a test of the athan sound.")
+            : $"It's time for {name} prayer ({at:t}).";
+        if (quiet && !test) body += " Quiet and short: you're in a meeting.";
+        string note = !hasRecording ? "A bell chime plays until you pick an athan recording (tray menu)." : "";
+
+        _toast = new InfoToast(InfoToast.Gold, $"{name}  ·  {ArabicName(p, at)}", body, note,
+            new[] { "Stop athan" }, InfoToast.Crescent, autoCloseSeconds: 60,
+            keepOpen: () => AthanPlayer.IsPlaying);
+        _toast.FormClosed += (_, _) =>
+        {
+            _toast = null;
+            AthanPlayer.Stop();
+            Changed?.Invoke();
+        };
+        _toast.Show();
+    }
+}

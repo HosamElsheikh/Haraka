@@ -1,0 +1,384 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+
+namespace Haraka;
+
+/// <summary>Keeps the corner cards (water, prayer, azkar, stand-up) from sitting on top of each other.</summary>
+public static class ToastStack
+{
+    static readonly List<Form> Open = new();
+
+    /// <summary>How many corner cards are on screen (new nudges wait until the corner is clear).</summary>
+    public static int Count => Open.Count(f => !f.IsDisposed);
+
+    /// <summary>Bottom-right position for a new card, above any cards already showing.</summary>
+    public static Point Place(Form card, float k)
+    {
+        var wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
+        int bottom = wa.Bottom - (int)(16 * k);
+        foreach (var o in Open.Where(f => !f.IsDisposed)) bottom -= o.Height + (int)(10 * k);
+        Open.Add(card);
+        card.FormClosed += (_, _) => Open.Remove(card);
+        return new Point(wa.Right - card.Width - (int)(16 * k), bottom - card.Height);
+    }
+}
+
+/// <summary>
+/// A small card in the corner of the screen, in the same family as the water reminder: a title, a line or two of text,
+/// an illustration on the left and one or two buttons. Never takes keyboard focus, so it can't swallow what you're typing.
+/// </summary>
+public sealed class InfoToast : Form
+{
+    public sealed record Palette(Color Top, Color Bottom, Color Accent, Color Title, Color Body);
+
+    public static readonly Palette Gold = new(Color.FromArgb(17, 58, 50), Color.FromArgb(7, 31, 28), Color.FromArgb(233, 192, 96), Color.FromArgb(252, 246, 228), Color.FromArgb(184, 210, 200));
+    public static readonly Palette Dawn = new(Color.FromArgb(48, 41, 92), Color.FromArgb(22, 20, 52), Color.FromArgb(255, 196, 120), Color.FromArgb(255, 247, 235), Color.FromArgb(196, 192, 228));
+    public static readonly Palette Mint = new(Color.FromArgb(36, 44, 62), Color.FromArgb(24, 27, 38), Color.FromArgb(79, 209, 165), Color.FromArgb(240, 242, 247), Color.FromArgb(160, 170, 192));
+
+    /// <summary>Draws the illustration. (graphics, area, seconds since the card appeared, accent colour)</summary>
+    public delegate void ArtDrawer(Graphics g, RectangleF area, float t, Color accent);
+
+    readonly Palette _p;
+    readonly string _title, _body, _note;
+    readonly string[] _labels;
+    readonly RectangleF[] _buttons;
+    readonly ArtDrawer? _art;
+    readonly Stopwatch _clock = Stopwatch.StartNew();
+    readonly System.Windows.Forms.Timer _frame = new() { Interval = 33 };
+    readonly Font _fTitle, _fBody, _fSmall, _fButton;
+    readonly float _k;
+    readonly int _autoCloseSeconds;
+    readonly int _h;   // card height in design pixels (158 = standard)
+    readonly Func<bool>? _keepOpen;
+    int _hover = -1;
+    double _closingAt = -1;
+
+    /// <summary>Index of the button that was clicked; -1 if the card faded away on its own.</summary>
+    public int Answer { get; private set; } = -1;
+
+    public InfoToast(Palette palette, string title, string body, string note, string[] buttons, ArtDrawer? art,
+                     int autoCloseSeconds = 60, Func<bool>? keepOpen = null, int height = 158)
+    {
+        _p = palette; _title = title; _body = body; _note = note; _labels = buttons; _art = art;
+        _autoCloseSeconds = autoCloseSeconds; _keepOpen = keepOpen;
+        _k = DeviceDpi / 96f;
+
+        Text = "Haraka";
+        Icon = AppIcon.Shared;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = palette.Bottom;
+        DoubleBuffered = true;
+        AutoScaleMode = AutoScaleMode.None;
+        _h = height;
+        ClientSize = new Size(S(392), S(height));
+        Opacity = 0;
+
+        _fTitle = new Font("Segoe UI Semibold", 17 * _k, GraphicsUnit.Pixel);
+        _fBody = new Font("Segoe UI", 13 * _k, GraphicsUnit.Pixel);
+        _fSmall = new Font("Segoe UI", 11.5f * _k, GraphicsUnit.Pixel);
+        _fButton = new Font("Segoe UI Semibold", 12.5f * _k, GraphicsUnit.Pixel);
+
+        _buttons = new RectangleF[buttons.Length];
+        float x = S(132), y = S(height - 40), h = S(30);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            float w = Math.Max(S(96), TextRenderer.MeasureText(buttons[i], _fButton).Width + S(30));
+            _buttons[i] = new RectangleF(x, y, w, h);
+            x += w + S(8);
+        }
+
+        Location = ToastStack.Place(this, _k);
+
+        MouseMove += (_, e) =>
+        {
+            int hit = Array.FindIndex(_buttons, b => b.Contains(e.Location));
+            if (hit != _hover) { _hover = hit; Invalidate(); }
+            Cursor = hit >= 0 ? Cursors.Hand : Cursors.Default;
+        };
+        MouseLeave += (_, _) => { _hover = -1; Invalidate(); };
+        MouseClick += (_, e) =>
+        {
+            if (_closingAt >= 0) return;
+            int hit = Array.FindIndex(_buttons, b => b.Contains(e.Location));
+            if (hit >= 0) { Answer = hit; _closingAt = Now; }
+        };
+
+        _frame.Tick += (_, _) => OnFrame();
+        _frame.Start();
+    }
+
+    int S(float v) => (int)MathF.Round(v * _k);
+    double Now => _clock.Elapsed.TotalSeconds;
+
+    void OnFrame()
+    {
+        double t = Now;
+        if (_closingAt < 0)
+        {
+            Opacity = Math.Min(1, t / 0.25);
+            bool hold = _keepOpen?.Invoke() == true && t < 15 * 60;   // e.g. the athan is still playing
+            if (t > _autoCloseSeconds && !hold) _closingAt = t;
+        }
+        else
+        {
+            double f = 1 - (t - _closingAt) / 0.3;
+            if (f <= 0) { Close(); return; }
+            Opacity = f;
+        }
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e) => Render(e.Graphics, (float)Now);
+
+    /// <summary>Haraka.exe --toast-preview &lt;folder&gt;: renders the cards to PNG.</summary>
+    public static void RenderPreview(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var cards = new (string File, InfoToast Card)[]
+        {
+            ("prayer", new(Gold, "Dhuhr  ·  الظهر", "It's time for Dhuhr prayer (12:03 PM).", "A chime plays until you pick an athan recording (tray menu).", new[] { "Stop athan" }, Crescent, 60)),
+            ("azkar-morning", new(Dawn, "أذكار الصباح  ·  Morning azkar", "A few minutes of morning remembrance.", "", new[] { "Read now", "Later" }, Sun, 60)),
+            ("azkar-evening", new(Dawn, "أذكار المساء  ·  Evening azkar", "A few minutes of evening remembrance.", "", new[] { "Read now", "Later" }, Crescent, 60)),
+            ("standup", new(Mint, "Stand up for a minute", "You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few deep breaths.", "", new[] { "Done", "Later" }, StandUpArt, 60)),
+            ("heads-up", new(Gold, "Jumu'ah in 30 minutes  ·  الجمعة", "Dhuhr is at 11:42 AM. Time to get ready for Jumu'ah.", "", new[] { "OK" }, Crescent, 60)),
+            ("audio-call", new(Mint, "Audio-only call: stand up", "Your camera's off, so nobody sees you: stand or pace while you listen. It's the easiest movement of the day.", "", new[] { "Standing", "Not now" }, WalkArt, 60)),
+            ("lunch", new(Dawn, "Lunch time", "Step away from the screen for 20 minutes and eat away from your desk. Reminders pause while you're gone.", "", new[] { "Going now", "In 15 min" }, PlateArt, 60)),
+            ("walk", new(Mint, "A walk after lunch", "10 to 15 minutes of walking now blunts the blood-sugar rise after eating. Around the house, the stairs or outside. It's 24° out: nice for a few minutes outside.", "", new[] { "Walking", "Not today" }, WalkArt, 60, height: 176)),
+            ("eye-rest", new(Dawn, "Eye rest  ·  20-20-20", "Look at something about 6 m (20 ft) away for 20 seconds, and blink a few times.", "", new[] { "Done" }, EyeArt, 60)),
+            ("desk-check", new(Mint, "Weekly desk check", "Top of the screen at eye level, about an arm's length away. Elbows near 90°, wrists straight. Feet flat, lower back supported. Window to the side, not behind the screen.", "", new[] { "All good", "Later" }, MonitorArt, 60, height: 196)),
+            ("meetings-ahead", new(Mint, "Meetings ahead: move now", "You're busy from 2:00 PM to 4:30 PM. Take your break now, while you have the gap?", "", new[] { "Break now", "Skip" }, StandUpArt, 60)),
+            ("wrap-up", new(Dawn, "Workday done  ·  Thursday", "11 breaks · 24 active min · water 1.7 of 1.9 L · workout done.\nThis week: 118 active min, 52 breaks, 4 workouts.\n24° out: a good time for a 20-minute walk outside.", "", new[] { "Done for today", "Working late" }, SunsetArt, 60, height: 214)),
+            ("still-working", new(Dawn, "Still working?", "You're 45 min past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.", "", new[] { "Wrapping up", "15 more min" }, SunsetArt, 60)),
+            ("iftar", new(Gold, "After iftar  ·  الإفطار", "Rehydrate gradually: a glass or two now, then a glass every hour or so until suhoor, rather than a lot at once.", "", new[] { "OK" }, Crescent, 60)),
+        };
+        foreach (var (file, card) in cards)
+        {
+            using var c = card;
+            using var bmp = new Bitmap(c.ClientSize.Width, c.ClientSize.Height);
+            using (var g = Graphics.FromImage(bmp)) c.Render(g, 1.2f);
+            bmp.Save(Path.Combine(dir, $"toast-{file}.png"));
+        }
+    }
+
+    void Render(Graphics g, float t)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int w = ClientSize.Width, h = ClientSize.Height;
+        using (var bg = new LinearGradientBrush(new Rectangle(0, 0, w, h), _p.Top, _p.Bottom, LinearGradientMode.Vertical))
+            g.FillRectangle(bg, 0, 0, w, h);
+        using (var strip = new SolidBrush(_p.Accent)) g.FillRectangle(strip, 0, 0, w, S(3));
+
+        _art?.Invoke(g, new RectangleF(S(14), S(22), S(104), S(112)), t, _p.Accent);
+
+        float tx = S(132);
+        int textW = w - (int)tx - S(14);
+        TextRenderer.DrawText(g, _title, _fTitle, new Rectangle((int)tx, S(14), textW, S(26)), _p.Title,
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, _body, _fBody, new Rectangle((int)tx, S(44), textW, S(_note.Length > 0 ? _h - 108 : _h - 90)), _p.Body,
+            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        if (_note.Length > 0)
+            TextRenderer.DrawText(g, _note, _fSmall, new Rectangle((int)tx, S(_h - 64), textW, S(18)), Color.FromArgb(170, _p.Body),
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+
+        for (int i = 0; i < _buttons.Length; i++)
+        {
+            bool primary = i == 0, hover = i == _hover;
+            using var path = Rounded(_buttons[i], _buttons[i].Height / 2);
+            if (primary)
+            {
+                using var b = new SolidBrush(hover ? ControlPaint.Light(_p.Accent, 0.3f) : _p.Accent);
+                g.FillPath(b, path);
+            }
+            else
+            {
+                using var b = new SolidBrush(Color.FromArgb(hover ? 60 : 30, _p.Title));
+                g.FillPath(b, path);
+                using var pen = new Pen(Color.FromArgb(120, _p.Title));
+                g.DrawPath(pen, path);
+            }
+            TextRenderer.DrawText(g, _labels[i], _fButton, Rectangle.Round(_buttons[i]), primary ? _p.Bottom : _p.Title,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+
+        using var border = new Pen(Color.FromArgb(70, _p.Accent));
+        g.DrawRectangle(border, 0, 0, w - 1, h - 1);
+    }
+
+    // ---------- illustrations ----------
+
+    /// <summary>Crescent and star (prayer, evening).</summary>
+    public static void Crescent(Graphics g, RectangleF a, float t, Color accent)
+    {
+        float r = Math.Min(a.Width, a.Height) * 0.36f;
+        var c = new PointF(a.Left + a.Width * 0.44f, a.Top + a.Height * 0.5f);
+        float sway = 1.5f * MathF.Sin(t * 1.4f);
+        using var moon = new GraphicsPath();
+        moon.AddEllipse(c.X - r, c.Y - r + sway, 2 * r, 2 * r);
+        using var bite = new GraphicsPath();
+        bite.AddEllipse(c.X - r * 0.35f, c.Y - r * 1.05f + sway, 2 * r * 0.92f, 2 * r * 0.92f);
+        using var region = new Region(moon);
+        region.Exclude(bite);
+        using var fill = new SolidBrush(accent);
+        g.FillRegion(fill, region);
+
+        // Twinkling star.
+        float tw = 0.75f + 0.25f * MathF.Sin(t * 3f);
+        var sc = new PointF(a.Left + a.Width * 0.78f, a.Top + a.Height * 0.3f);
+        var pts = new PointF[10];
+        for (int i = 0; i < 10; i++)
+        {
+            float ang = -MathF.PI / 2 + i * MathF.PI / 5, rad = (i % 2 == 0 ? 11f : 4.6f) * tw * (a.Height / 112f);
+            pts[i] = new PointF(sc.X + rad * MathF.Cos(ang), sc.Y + rad * MathF.Sin(ang));
+        }
+        using var star = new SolidBrush(Color.FromArgb(235, accent));
+        g.FillPolygon(star, pts);
+    }
+
+    /// <summary>A sun with slowly turning rays (morning azkar).</summary>
+    public static void Sun(Graphics g, RectangleF a, float t, Color accent)
+    {
+        var c = new PointF(a.Left + a.Width / 2, a.Top + a.Height / 2);
+        float r = Math.Min(a.Width, a.Height) * 0.2f;
+        using var fill = new SolidBrush(accent);
+        g.FillEllipse(fill, c.X - r, c.Y - r, 2 * r, 2 * r);
+        using var ray = new Pen(Color.FromArgb(220, accent), Math.Max(2f, r * 0.2f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        for (int i = 0; i < 10; i++)
+        {
+            float ang = t * 0.25f + i * MathF.PI / 5;
+            float r0 = r * 1.45f, r1 = r * (i % 2 == 0 ? 2.1f : 1.8f);
+            g.DrawLine(ray, c.X + r0 * MathF.Cos(ang), c.Y + r0 * MathF.Sin(ang), c.X + r1 * MathF.Cos(ang), c.Y + r1 * MathF.Sin(ang));
+        }
+    }
+
+    /// <summary>The overhead-reach figure from the exercise list (stand-up reminder during meetings).</summary>
+    public static void StandUpArt(Graphics g, RectangleF a, float t, Color accent)
+    {
+        var reach = Exercises.Catalog.First(e => e.Name == "Overhead reach");
+        reach.Draw(g, a, t, accent);
+    }
+
+    /// <summary>An eye that blinks now and then (20-20-20 eye rest).</summary>
+    public static void EyeArt(Graphics g, RectangleF a, float t, Color accent)
+    {
+        var c = new PointF(a.Left + a.Width / 2, a.Top + a.Height / 2);
+        float w = a.Width * 0.42f;
+        float open = (t % 3.2f) < 0.18f ? 0.15f : 1f;   // a quick blink every few seconds
+        float h = w * 0.55f * open;
+        using var pen = new Pen(accent, Math.Max(2f, w * 0.07f)) { LineJoin = LineJoin.Round };
+        using var lid = new GraphicsPath();
+        lid.AddBezier(c.X - w, c.Y, c.X - w * 0.4f, c.Y - h, c.X + w * 0.4f, c.Y - h, c.X + w, c.Y);
+        lid.AddBezier(c.X + w, c.Y, c.X + w * 0.4f, c.Y + h, c.X - w * 0.4f, c.Y + h, c.X - w, c.Y);
+        g.DrawPath(pen, lid);
+        if (open > 0.5f)
+        {
+            float r = w * 0.32f, drift = w * 0.12f * MathF.Sin(t * 0.8f);   // looking into the distance
+            using var iris = new SolidBrush(accent);
+            g.FillEllipse(iris, c.X - r + drift, c.Y - r, 2 * r, 2 * r);
+        }
+    }
+
+    /// <summary>A plate with a fork and knife (lunch).</summary>
+    public static void PlateArt(Graphics g, RectangleF a, float t, Color accent)
+    {
+        var c = new PointF(a.Left + a.Width / 2, a.Top + a.Height / 2);
+        float r = Math.Min(a.Width, a.Height) * 0.3f;
+        using var pen = new Pen(accent, Math.Max(2f, r * 0.09f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawEllipse(pen, c.X - r, c.Y - r, 2 * r, 2 * r);
+        using var thin = new Pen(Color.FromArgb(140, accent), pen.Width * 0.7f);
+        g.DrawEllipse(thin, c.X - r * 0.65f, c.Y - r * 0.65f, 1.3f * r, 1.3f * r);
+        float fx = c.X - r * 1.45f, kx = c.X + r * 1.45f;
+        g.DrawLine(pen, fx, c.Y - r, fx, c.Y + r);
+        for (int i = -1; i <= 1; i++) g.DrawLine(pen, fx + i * r * 0.12f, c.Y - r, fx + i * r * 0.12f, c.Y - r * 0.6f);
+        g.DrawLine(pen, kx, c.Y - r, kx, c.Y + r);
+    }
+
+    /// <summary>The marching figure from the break window (walks).</summary>
+    public static void WalkArt(Graphics g, RectangleF a, float t, Color accent) =>
+        StickFigure.Draw(g, a, Exercises.March(t, 1.1f, 0.7f), accent);
+
+    /// <summary>A monitor with an eye-level line (desk check).</summary>
+    public static void MonitorArt(Graphics g, RectangleF a, float t, Color accent)
+    {
+        float w = a.Width * 0.7f, h = w * 0.6f;
+        var screen = new RectangleF(a.Left + (a.Width - w) / 2, a.Top + a.Height * 0.2f, w, h);
+        using var pen = new Pen(accent, Math.Max(2f, w * 0.04f)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawRectangle(pen, screen.X, screen.Y, screen.Width, screen.Height);
+        float cx = screen.X + w / 2;
+        g.DrawLine(pen, cx, screen.Bottom, cx, screen.Bottom + h * 0.35f);
+        g.DrawLine(pen, cx - w * 0.22f, screen.Bottom + h * 0.35f, cx + w * 0.22f, screen.Bottom + h * 0.35f);
+        using var dash = new Pen(Color.FromArgb(170, accent), Math.Max(1.5f, w * 0.025f)) { DashStyle = DashStyle.Dash };
+        float eye = screen.Y + h * 0.12f + 2 * MathF.Sin(t * 1.5f);
+        g.DrawLine(dash, a.Left, eye, screen.Right + w * 0.08f, eye);
+    }
+
+    /// <summary>The sun setting on the horizon (end of the workday).</summary>
+    public static void SunsetArt(Graphics g, RectangleF a, float t, Color accent)
+    {
+        float horizon = a.Top + a.Height * 0.62f, r = Math.Min(a.Width, a.Height) * 0.26f;
+        var c = new PointF(a.Left + a.Width / 2, horizon + r * 0.15f + 3 * MathF.Sin(t * 0.6f));
+        var state = g.Save();
+        g.SetClip(new RectangleF(a.Left, a.Top, a.Width, horizon - a.Top));
+        using (var sun = new SolidBrush(accent)) g.FillEllipse(sun, c.X - r, c.Y - r, 2 * r, 2 * r);
+        g.Restore(state);
+        using var pen = new Pen(accent, Math.Max(2f, r * 0.12f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(pen, a.Left + a.Width * 0.08f, horizon, a.Right - a.Width * 0.08f, horizon);
+        using var faint = new Pen(Color.FromArgb(120, accent), pen.Width * 0.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(faint, a.Left + a.Width * 0.25f, horizon + r * 0.45f, a.Right - a.Width * 0.25f, horizon + r * 0.45f);
+        g.DrawLine(faint, a.Left + a.Width * 0.38f, horizon + r * 0.85f, a.Right - a.Width * 0.38f, horizon + r * 0.85f);
+    }
+
+    static GraphicsPath Rounded(RectangleF r, float radius)
+    {
+        var p = new GraphicsPath();
+        float d = radius * 2;
+        p.AddArc(r.Left, r.Top, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    // ---------- window plumbing ----------
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x00000008 /* WS_EX_TOPMOST */ | 0x00000080 /* WS_EX_TOOLWINDOW: no taskbar/alt-tab entry */;
+            return cp;
+        }
+    }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int round = 2; // DWMWCP_ROUND (Windows 11)
+        DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        _frame.Stop();
+        base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _frame.Dispose();
+            _fTitle.Dispose(); _fBody.Dispose(); _fSmall.Dispose(); _fButton.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

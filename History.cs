@@ -1,0 +1,108 @@
+using System.Text.Json;
+
+namespace Haraka;
+
+/// <summary>What happened on one day. Kept for about a year in %APPDATA%\Haraka\history.json.</summary>
+public sealed class DayRecord
+{
+    public string Date { get; set; } = "";               // yyyy-MM-dd
+    public int Breaks { get; set; }                      // exercise breaks completed
+    public int Skipped { get; set; }                     // exercise breaks skipped
+    public int ExerciseSeconds { get; set; }             // time actually spent on exercises (not the "get ready" pauses)
+    public int StandUps { get; set; }                    // "stand up for a minute" cards answered Done, stood on calls
+    public int WaterMl { get; set; }
+    public bool Workout { get; set; }                    // end-of-day (or after-iftar) workout completed
+    public bool Lunch { get; set; }                      // stepped away for lunch
+    public int Walks { get; set; }                       // after-lunch / outdoor walks
+    public int EyeRests { get; set; }
+    public Dictionary<string, int> LevelsAtStart { get; set; } = new();   // progression rung per ladder when the day started
+}
+
+/// <summary>A summary of several days (the last 7, or the 7 before that).</summary>
+public sealed record WeekSummary(int Days, int Breaks, int Skipped, int ActiveMinutes, int StandUps, int AvgWaterMl,
+                                 int Workouts, int Walks, int LevelUps);
+
+public static class History
+{
+    static readonly string FilePath = Path.Combine(Settings.Folder, "history.json");
+    static List<DayRecord>? _days;
+    static DateTime _savedAt = DateTime.MinValue;
+
+    /// <summary>Tests point this at an in-memory list (and saving is skipped while Settings.DisableSaving is set).</summary>
+    internal static void UseForTests(List<DayRecord> days) => _days = days;
+
+    static List<DayRecord> Days
+    {
+        get
+        {
+            if (_days is not null) return _days;
+            try
+            {
+                if (File.Exists(FilePath))
+                    _days = JsonSerializer.Deserialize<List<DayRecord>>(File.ReadAllText(FilePath));
+            }
+            catch { /* unreadable: start fresh */ }
+            return _days ??= new List<DayRecord>();
+        }
+    }
+
+    /// <summary>Today's record (created on first use each day, with your progression levels at that moment).</summary>
+    public static DayRecord Today(Settings s) => For(DateTime.Now.ToString("yyyy-MM-dd"), s);
+
+    internal static DayRecord For(string date, Settings s)
+    {
+        var d = Days.FirstOrDefault(x => x.Date == date);
+        if (d is not null) return d;
+        d = new DayRecord { Date = date, LevelsAtStart = Levels(s) };
+        Days.Add(d);
+        Days.RemoveAll(x => string.CompareOrdinal(x.Date, DateTime.Now.AddDays(-400).ToString("yyyy-MM-dd")) < 0);
+        Save(force: true);
+        return d;
+    }
+
+    static Dictionary<string, int> Levels(Settings s) =>
+        Ladders.All.ToDictionary(l => l.Id, l => Ladders.Current(l, s)?.Index ?? -1);
+
+    /// <summary>Saves now (force) or at most every few minutes (frequent small updates such as water).</summary>
+    public static void Save(bool force = false)
+    {
+        if (Settings.DisableSaving || _days is null) return;
+        if (!force && DateTime.Now - _savedAt < TimeSpan.FromMinutes(5)) return;
+        _savedAt = DateTime.Now;
+        try
+        {
+            Directory.CreateDirectory(Settings.Folder);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(_days, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { /* history is best-effort */ }
+    }
+
+    /// <summary>The 7 days ending `endDaysAgo` days ago (0 = the last 7 days including today).</summary>
+    public static WeekSummary Week(Settings s, int endDaysAgo = 0, DateTime? today = null)
+    {
+        var end = (today ?? DateTime.Now).Date.AddDays(-endDaysAgo);
+        var start = end.AddDays(-6);
+        string from = start.ToString("yyyy-MM-dd"), to = end.ToString("yyyy-MM-dd");
+        var days = Days.Where(d => string.CompareOrdinal(d.Date, from) >= 0 && string.CompareOrdinal(d.Date, to) <= 0)
+                       .OrderBy(d => d.Date).ToList();
+        if (days.Count == 0) return new WeekSummary(0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+        // Level-ups: rungs climbed from the first day of the window to the start of the day after it (or now).
+        var after = Days.Where(d => string.CompareOrdinal(d.Date, to) > 0).OrderBy(d => d.Date).FirstOrDefault();
+        var endLevels = after?.LevelsAtStart ?? Levels(s);
+        int ups = 0;
+        foreach (var (id, startLevel) in days[0].LevelsAtStart)
+            if (endLevels.TryGetValue(id, out int endLevel) && startLevel >= 0 && endLevel > startLevel) ups += endLevel - startLevel;
+
+        var water = days.Where(d => d.WaterMl > 0).Select(d => d.WaterMl).ToList();
+        return new WeekSummary(days.Count, days.Sum(d => d.Breaks), days.Sum(d => d.Skipped),
+            (int)Math.Round(days.Sum(d => d.ExerciseSeconds) / 60.0), days.Sum(d => d.StandUps),
+            water.Count > 0 ? (int)water.Average() : 0, days.Count(d => d.Workout), days.Sum(d => d.Walks), ups);
+    }
+
+    public static string Describe(WeekSummary w) => w.Days == 0 ? "no data yet" :
+        $"{w.ActiveMinutes} active min · {w.Breaks} breaks" + (w.Skipped > 0 ? $" ({w.Skipped} skipped)" : "") +
+        $" · {w.Workouts} workout{(w.Workouts == 1 ? "" : "s")} · {w.Walks} walk{(w.Walks == 1 ? "" : "s")}" +
+        (w.AvgWaterMl > 0 ? $" · water {w.AvgWaterMl / 1000.0:0.0} L/day" : "") +
+        (w.LevelUps > 0 ? $" · {w.LevelUps} level-up{(w.LevelUps == 1 ? "" : "s")}" : "");
+}

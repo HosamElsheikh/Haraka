@@ -1,0 +1,310 @@
+namespace Haraka;
+
+/// <summary>
+/// How much to drink during the workday, from the weather. Conservative on purpose (an indoor desk job):
+///  • Baseline: EFSA's adequate intake is 2.0 L (women) / 2.5 L (men) of total water a day, about 80% from drinks
+///    → ~1.8 L of drinks; the workday gets its share of ~16 waking hours → 900 ml for 8 hours.
+///  • Heat, by the day's highest feels-like temperature (US National Weather Service heat-index bands):
+///    ≥ 26.7 °C +250 ml · ≥ 32.2 °C +500 ml · ≥ 39.4 °C +750 ml (mostly for the commute; offices are cooled).
+///  • Cold (&lt; 5 °C feels-like) or dry air (&lt; 30% humidity): +125 ml, and warm drinks count.
+///  • The end-of-day workout: +250 ml afterwards (NHS: drink extra after sweating).
+///  • Never more than 250 ml per work hour in total, nor 500 ml in any hour (CDC/NIOSH's limit for hot outdoor work
+///    is 1.4 L/hour; drinking far beyond need risks low blood sodium).
+/// </summary>
+public static class Hydration
+{
+    public const int GlassMl = 250;
+    public const int MaxPerHourMl = 500;
+
+    public enum HeatBand { None, Caution, ExtremeCaution, Danger }
+
+    public static HeatBand Band(double feelsLikeC) =>
+        feelsLikeC >= 39.4 ? HeatBand.Danger :
+        feelsLikeC >= 32.2 ? HeatBand.ExtremeCaution :
+        feelsLikeC >= 26.7 ? HeatBand.Caution : HeatBand.None;
+
+    public static double HottestToday(WeatherNow w) => Math.Max(w.FeelsLikeC, w.TodayMaxFeelsLikeC);
+
+    public static bool ColdOrDry(WeatherNow w) => w.FeelsLikeC < 5 || w.HumidityPct < 30;
+
+    static double Round50(double ml) => Math.Round(ml / 50) * 50;
+
+    /// <summary>Drinks to have during the workday (ml), before any manual override.</summary>
+    public static int WorkdayTargetMl(WeatherNow? w, double workHours, bool workoutToday)
+    {
+        workHours = Math.Clamp(workHours, 4, 10);
+        double ml = Round50(1800 * workHours / 16);
+        if (workoutToday) ml += 250;
+        if (w is not null)
+        {
+            ml += Band(HottestToday(w)) switch
+            {
+                HeatBand.Caution => 250,
+                HeatBand.ExtremeCaution => 500,
+                HeatBand.Danger => 750,
+                _ => 0,
+            };
+            if (ColdOrDry(w)) ml += 125;
+        }
+        return (int)Math.Min(Round50(ml), Round50(250 * workHours));
+    }
+
+    /// <summary>How much to suggest at a regular (about hourly) reminder: small, regular amounts.</summary>
+    public static int PerReminderMl(int targetMl, double workHours) =>
+        (int)Math.Clamp(Round50(targetMl / Math.Clamp(workHours, 4, 10)), 100, 300);
+
+    public static string Describe(int ml) =>
+        ml <= 150 ? $"half a glass (about {ml} ml)" :
+        ml <= 300 ? $"a glass (about {ml} ml)" : $"a big glass ({ml} ml)";
+}
+
+/// <summary>
+/// Schedules the drink-water reminders through the workday: a small amount about every hour, a glass after the
+/// end-of-day workout and, on hot days, one before you head home. Waits while a break window is open or you're
+/// away, never piles up missed amounts, and refreshes the weather about once an hour.
+/// </summary>
+public sealed class WaterCoach
+{
+    readonly Settings _s;
+    readonly List<(DateTime At, int Ml)> _log = new();   // today's drinks (for the 500 ml-per-hour cap)
+    WaterToast? _toast;
+    DateTime? _next;                     // next regular reminder (null = not planned yet today)
+    DateTime? _special;                  // a one-off reminder (after the workout / before the commute)
+    string _specialReason = "";
+    int _specialMl;
+    bool _commuteDone, _tipShown;
+    DateTime _lastFetchAttempt = DateTime.MinValue;
+    bool _fetching;
+
+    public WeatherNow? Weather { get; private set; }
+    public string LocationNote { get; private set; } = "locating…";
+    public event Action? Changed;
+
+    /// <summary>Set by the tray app: true while you're in a meeting, when the card appears without its sound.</summary>
+    public Func<bool>? Quiet { get; set; }
+
+    /// <summary>Set by the tray app: false on days off, while fasting in Ramadan and after "Done for today" (no cards then).</summary>
+    public Func<bool>? Active { get; set; }
+
+    public WaterCoach(Settings s) => _s = s;
+
+    static string Today => DateTime.Now.ToString("yyyy-MM-dd");
+    double WorkHours => Math.Max(1, (_s.WorkEndMinutes - _s.WorkStartMinutes) / 60.0);
+
+    public int TargetMl => _s.WaterGoalMlOverride > 0
+        ? _s.WaterGoalMlOverride
+        : Hydration.WorkdayTargetMl(Weather, WorkHours, _s.FinisherDate == Today);
+
+    public int MlToday { get { RollDay(); return _s.WaterMl; } }
+
+    int PerReminder => Hydration.PerReminderMl(TargetMl, WorkHours);
+
+    bool InWorkHours(DateTime now)
+    {
+        int m = now.Hour * 60 + now.Minute;
+        return m >= _s.WorkStartMinutes && m < _s.WorkEndMinutes;
+    }
+
+    void RollDay()
+    {
+        if (_s.WaterDate == Today) return;
+        _s.WaterDate = Today;
+        _s.WaterMl = 0;
+        _log.Clear();
+        _next = _special = null;
+        _commuteDone = _tipShown = false;
+        _s.Save();
+    }
+
+    int DrunkLastHour(DateTime now) => _log.Where(d => now - d.At < TimeSpan.FromHours(1)).Sum(d => d.Ml);
+
+    /// <summary>Called every second by the tray app. busy = a break window is open or reminders are paused.</summary>
+    public void Tick(bool busy, TimeSpan idle)
+    {
+        var now = DateTime.Now;
+        RollDay();
+
+        if ((Weather is null || now - Weather.FetchedAt > TimeSpan.FromMinutes(60)) &&
+            now - _lastFetchAttempt > TimeSpan.FromMinutes(Weather is null ? 5 : 30) && !_fetching)
+            _ = RefreshWeatherAsync();
+
+        if (!_s.WaterEnabled || _toast is not null || busy || Active?.Invoke() == false) return;
+        if (idle > TimeSpan.FromMinutes(2)) return;            // you're away; remind when you're back
+        int nowMin = now.Hour * 60 + now.Minute;
+
+        // One-off reminders first (they may fall just after the workday ends, e.g. after the workout).
+        if (_special is DateTime sp && now >= sp && nowMin < _s.WorkEndMinutes + 60)
+        {
+            Show(_specialReason, _specialMl, special: true);
+            return;
+        }
+
+        if (!InWorkHours(now)) return;
+
+        // On hot days: a glass about 15 minutes before you head out.
+        if (!_commuteDone && Weather is not null && Hydration.Band(Hydration.HottestToday(Weather)) >= Hydration.HeatBand.Caution &&
+            nowMin >= _s.WorkEndMinutes - 15)
+        {
+            _commuteDone = true;
+            // Skip it if you've just had a drink (e.g. the after-workout glass) or another one-off is still pending.
+            if (_special is not null || _log.Any(d => now - d.At < TimeSpan.FromMinutes(30))) return;
+            _special = now;
+            _specialReason = $"It's {Math.Round(Hydration.HottestToday(Weather))}° feels-like out there: have a glass before you head out.";
+            _specialMl = Hydration.GlassMl;
+            return;
+        }
+
+        if (_next is null)
+        {
+            // First reminder ~15 minutes into the day (or after you sit down, if later).
+            _next = now.AddMinutes(15);
+            return;
+        }
+        if (now < _next) return;
+        if (MlToday >= TargetMl) { _next = now.AddMinutes(60); return; }    // goal met: no more nagging today
+        Show("", PerReminder, special: false);
+    }
+
+    /// <summary>After the end-of-day workout: a glass a couple of minutes later.</summary>
+    public void AfterWorkout()
+    {
+        _special = DateTime.Now.AddMinutes(2);
+        _specialReason = "You just worked out: have a glass of water.";
+        _specialMl = Hydration.GlassMl;
+    }
+
+    public void Log(int ml)
+    {
+        RollDay();
+        _s.WaterMl += ml;
+        _log.Add((DateTime.Now, ml));
+        _s.Save();
+        Changed?.Invoke();
+    }
+
+    public void ShowNow() => Show("", PerReminder, special: false);
+
+    void Show(string reason, int ml, bool special)
+    {
+        if (_toast is not null) return;
+        var now = DateTime.Now;
+
+        // Never more than 500 ml in any hour: trim (or skip) rather than catch up.
+        ml = Math.Min(ml, Hydration.MaxPerHourMl - DrunkLastHour(now));
+        if (ml < 50)
+        {
+            if (special) _special = null; else _next = now.AddMinutes(30);
+            return;
+        }
+        ml = (int)(Math.Round(ml / 50.0) * 50);
+
+        int target = TargetMl, had = MlToday;
+        string body = reason.Length > 0 ? reason : $"Time for {Hydration.Describe(ml)} of water.";
+        if (Weather is not null && Hydration.ColdOrDry(Weather) && reason.Length == 0)
+            body += " A warm drink like tea counts too.";
+        if (Weather is not null && Hydration.Band(Hydration.HottestToday(Weather)) == Hydration.HeatBand.Danger && !_tipShown)
+        {
+            body += " Sweating a lot today? An electrolyte drink helps.";
+            _tipShown = true;
+        }
+        string progress = $"{had} of {target} ml today";
+        string weather = Weather is null
+            ? "Weather unavailable: using the standard goal"
+            : $"{Math.Round(Weather.FeelsLikeC)}° feels-like, {Math.Round(Weather.HumidityPct)}% humidity · {Weather.Place.Split(',')[0]}";
+
+        _toast = new WaterToast("Water time", body, progress, weather,
+            Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target));
+        _toast.FormClosed += (_, _) =>
+        {
+            var answer = _toast!.Answer;
+            _toast = null;
+            var t = DateTime.Now;
+            switch (answer)
+            {
+                case WaterAnswer.Drank:
+                    Log(ml);
+                    if (special) _special = null; else _next = t.AddMinutes(60);
+                    break;
+                case WaterAnswer.Later:
+                    if (special) _special = t.AddMinutes(10); else _next = t.AddMinutes(10);
+                    break;
+                default:   // ignored: ask once more a bit later, without adding the missed amount
+                    if (special) _special = null; else _next = t.AddMinutes(20);
+                    break;
+            }
+            Changed?.Invoke();
+        };
+        if (_s.WaterSound && Quiet?.Invoke() != true) Sounds.PlayWater();
+        _toast.Show();
+    }
+
+    public async Task RefreshWeatherAsync()
+    {
+        _fetching = true;
+        _lastFetchAttempt = DateTime.Now;
+        try
+        {
+            string key = _s.WaterCity.Trim();
+            WeatherService.Place? place;
+            if (_s.WaterPlaceDate == Today && _s.WaterPlaceKey == key && _s.WaterPlace.Length > 0)
+                place = new WeatherService.Place(_s.WaterLat, _s.WaterLon, _s.WaterPlace);   // cached: once a day is plenty
+            else
+            {
+                place = key.Length == 0 ? await WeatherService.LocateByIpAsync() : await WeatherService.GeocodeAsync(key);
+                if (place is not null)
+                {
+                    _s.WaterLat = place.Lat; _s.WaterLon = place.Lon; _s.WaterPlace = place.Name;
+                    _s.WaterPlaceDate = Today; _s.WaterPlaceKey = key;
+                    _s.Save();
+                }
+                else if (_s.WaterPlace.Length > 0 && _s.WaterPlaceKey == key)
+                    place = new WeatherService.Place(_s.WaterLat, _s.WaterLon, _s.WaterPlace);   // offline: last known place
+            }
+            if (place is null)
+            {
+                LocationNote = key.Length == 0 ? "location unavailable (offline?)" : $"couldn't find \"{key}\"";
+                return;
+            }
+            var w = await WeatherService.CurrentAsync(place);
+            if (w is not null) Weather = w;
+            LocationNote = (key.Length == 0 ? "auto: " : "") + place.Name +
+                           (place.MaybeWrong ? " (may be off: VPN/proxy; set your city)" : "");
+        }
+        finally
+        {
+            _fetching = false;
+            Changed?.Invoke();
+        }
+    }
+
+    public void Close() => _toast?.Close();
+}
+
+/// <summary>A minimal "type a city" dialog (WinForms has no built-in input box).</summary>
+public sealed class CityPrompt : Form
+{
+    readonly TextBox _box;
+    public string City => _box.Text.Trim();
+
+    public CityPrompt(string current)
+    {
+        Text = "Water reminders: your city";
+        Icon = AppIcon.Shared;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(380, 130);
+        var label = new Label
+        {
+            Text = "City for the weather, e.g. \"Kuwait City\" or \"Paris, France\" (leave empty to detect it from your connection):",
+            AutoSize = false, Bounds = new Rectangle(12, 10, 356, 40),
+        };
+        _box = new TextBox { Text = current, Bounds = new Rectangle(12, 54, 356, 24) };
+        var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, Bounds = new Rectangle(212, 92, 75, 28) };
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(293, 92, 75, 28) };
+        Controls.AddRange(new Control[] { label, _box, ok, cancel });
+        AcceptButton = ok;
+        CancelButton = cancel;
+    }
+}

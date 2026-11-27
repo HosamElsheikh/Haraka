@@ -1,0 +1,16 @@
+# Build output
+bin/
+obj/
+publish/
+TestResults/
+
+# Visual Studio / editors
+.vs/
+*.user
+*.suo
+.idea/
+.vscode/
+
+# Archives and local files
+*.zip
+*.log

@@ -1,0 +1,154 @@
+namespace Haraka;
+
+internal static class Program
+{
+    [STAThread]
+    static void Main(string[] args)
+    {
+        // Haraka.exe --preview <folder> [name filter]  → renders exercises to PNG contact sheets (handy when adding exercises).
+        if (args.Length >= 2 && args[0] == "--preview")
+        {
+            Preview.Render(args[1], args.Length >= 3 ? args[2] : null);
+            return;
+        }
+        // Haraka.exe --plan out.txt  → lists what each kind of break contains for the next few rounds.
+        if (args.Length >= 2 && args[0] == "--plan")
+        {
+            // Optional 3rd arg: equipment flags as an int (Gear), e.g. 1 = band, 3 = band + pull-up bar.
+            var probe = new Settings { Gear = args.Length >= 3 && int.TryParse(args[2], out var gearBits) ? (Gear)gearBits : Gear.None };
+            var lines = new List<string> { $"Equipment: {GearInfo.Describe(probe.Gear)}" };
+            var missing = Ladders.All.SelectMany(l => l.StepNames).Where(n => Ladders.Find(n) is null).ToList();
+            if (missing.Count > 0) lines.Add("MISSING exercises: " + string.Join(", ", missing));
+            foreach (var kind in Enum.GetValues<BreakKind>())
+                for (int r = 0; r < 4; r++)
+                {
+                    var plan = Planner.Plan(r, kind, probe);
+                    int secs = plan.Sum(p => p.Duration + p.Prep + (p.Ex.TwoSided ? BreakForm.SwitchSeconds : 0));
+                    lines.Add($"{kind,-9} round {r}: {secs / 60}:{secs % 60:00}  " + string.Join(" → ", plan.Select(p =>
+                        $"{p.Ex.Name} {p.Duration}s" + (p.Ladder is null ? "" : $" [{p.Ladder.Id} {p.Level + 1}/{p.LevelCount}{(p.Rate ? "" : " warm-up")}]"))));
+                }
+            File.WriteAllLines(args[1], lines);
+            return;
+        }
+        // Haraka.exe --water-preview <folder>  → renders the water reminder card; --water-sound <file.wav> saves its sound.
+        if (args.Length >= 2 && args[0] == "--water-preview")
+        {
+            WaterToast.RenderPreview(args[1]);
+            return;
+        }
+        if (args.Length >= 2 && args[0] == "--water-sound")
+        {
+            File.WriteAllBytes(args[1], Sounds.WaterWav());
+            return;
+        }
+        // Haraka.exe --toast-preview <folder>  → renders the prayer / azkar / stand-up cards; --azkar-preview <folder> the azkar reader.
+        if (args.Length >= 2 && args[0] == "--toast-preview")
+        {
+            InfoToast.RenderPreview(args[1]);
+            return;
+        }
+        if (args.Length >= 2 && args[0] == "--azkar-preview")
+        {
+            AzkarForm.RenderPreview(args[1]);
+            return;
+        }
+        // Haraka.exe --prayer-times <file> [lat lon [method]]  → prints today's prayer times (default: Cairo, Egyptian method).
+        if (args.Length >= 2 && args[0] == "--prayer-times")
+        {
+            double lat = args.Length >= 4 ? double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 30.0444;
+            double lon = args.Length >= 4 ? double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture) : 31.2357;
+            var method = PrayerTimes.Find(args.Length >= 5 ? args[4] : "Egyptian");
+            var now = DateTime.Now;
+            var d = PrayerTimes.Compute(now, lat, lon, TimeZoneInfo.Local.GetUtcOffset(now), method);
+            File.WriteAllLines(args[1], new[]
+            {
+                $"{now:yyyy-MM-dd} lat {lat} lon {lon} method {method.Name} utc{TimeZoneInfo.Local.GetUtcOffset(now)}",
+                $"Fajr {d.Fajr:HH:mm}  Sunrise {d.Sunrise:HH:mm}  Dhuhr {d.Dhuhr:HH:mm}  Asr {d.Asr:HH:mm}  Maghrib {d.Maghrib:HH:mm}  Isha {d.Isha:HH:mm}",
+            });
+            return;
+        }
+        // Haraka.exe --smoke <file>  → builds the tray app off to the side (never saving), runs it briefly and lists every menu.
+        if (args.Length >= 2 && args[0] == "--smoke")
+        {
+            Settings.DisableSaving = true;
+            ApplicationConfiguration.Initialize();
+            var app = new TrayApp();
+            try { File.WriteAllLines(args[1], app.Smoke()); }
+            finally { app.ExitThread(); }
+            return;
+        }
+        // Haraka.exe --athan-check <file>  → opens your athan recording (without playing it) and reports its length and volume control.
+        if (args.Length >= 2 && args[0] == "--athan-check")
+        {
+            Settings.DisableSaving = true;
+            File.WriteAllText(args[1], AthanPlayer.Check(Settings.Load()));
+            return;
+        }
+        // Haraka.exe --meeting-check <file>  → writes whether a Teams meeting is detected right now (run it while you're in one to check).
+        if (args.Length >= 2 && args[0] == "--meeting-check")
+        {
+            File.WriteAllText(args[1], Meetings.InMeeting ? "IN A MEETING (Teams is running and using the microphone or camera)" : "no Teams meeting detected");
+            return;
+        }
+        if (args.Length >= 2 && args[0] == "--break-preview")
+        {
+            var kind = args.Length >= 3 && Enum.TryParse<BreakKind>(args[2], true, out var k) ? k : BreakKind.Finisher;
+            BreakForm.RenderPreview(args[1], kind);
+            return;
+        }
+        // Haraka.exe --selftest <file>  → checks the progression rules and water maths (PASS/FAIL lines).
+        if (args.Length >= 2 && args[0] == "--selftest")
+        {
+            Environment.ExitCode = SelfTest.Run(args[1]);
+            return;
+        }
+        // Haraka.exe --make-icon app.ico  → regenerates the exe/taskbar icon from the tray icon drawing.
+        if (args.Length >= 2 && args[0] == "--make-icon")
+        {
+            AppIcon.SaveIco(args[1]);
+            return;
+        }
+
+        // Only one instance (it starts with Windows, so a second manual launch should do nothing).
+        using var mutex = new Mutex(true, @"Local\Haraka-Reminder-SingleInstance", out bool isNew);
+        if (!isNew) return;
+
+        ApplicationConfiguration.Initialize();
+        Application.Run(new TrayApp());
+    }
+}
+
+internal static class Preview
+{
+    public static void Render(string dir, string? filter = null)
+    {
+        Directory.CreateDirectory(dir);
+        const int cw = 260, ch = 180, cols = 6, labelH = 22;
+        var bg = Color.FromArgb(24, 27, 38);
+        var accent = Color.FromArgb(79, 209, 165);
+        using var font = new Font("Segoe UI", 12, GraphicsUnit.Pixel);
+        foreach (var ex in Exercises.Catalog.Where(e => filter is null || e.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+        {
+            // Sample frames across the exercise (for two-sided ones, both sides).
+            var times = Enumerable.Range(0, cols).Select(i => ex.Seconds * (i + 0.5f) / cols * (ex.TwoSided ? 1f : 0.35f)).ToArray();
+            using var bmp = new Bitmap(cw * cols, ch + labelH);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(bg);
+                TextRenderer.DrawText(g, $"{ex.Name}  ({ex.Category}, {ex.Seconds}s{(ex.TwoSided ? ", two-sided" : "")})",
+                    font, new Point(6, 3), Color.White);
+                for (int i = 0; i < cols; i++)
+                {
+                    var area = new RectangleF(i * cw, labelH, cw, ch);
+                    ex.Draw(g, area, times[i], accent);
+                    TextRenderer.DrawText(g, $"t={times[i]:0.0}", font, new Point(i * cw + 4, labelH + 2), Color.Gray);
+                    using var sep = new Pen(Color.FromArgb(60, 60, 70));
+                    g.DrawLine(sep, i * cw, labelH, i * cw, ch + labelH);
+                }
+            }
+            var name = new string(ex.Name.Where(char.IsLetterOrDigit).ToArray());
+            bmp.Save(Path.Combine(dir, $"{name}.png"));
+        }
+    }
+}

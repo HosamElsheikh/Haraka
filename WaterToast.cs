@@ -1,0 +1,330 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+
+namespace Haraka;
+
+public enum WaterAnswer { Drank, Later, Ignored }
+
+/// <summary>
+/// The drink-water reminder: a small "water" card in the corner of the screen (deep-blue water with moving waves,
+/// a droplet falling into a glass that shows today's progress). Deliberately looks nothing like the exercise window.
+/// It never takes keyboard focus, so it can't swallow what you're typing.
+/// </summary>
+public sealed class WaterToast : Form
+{
+    static readonly Color Deep = Color.FromArgb(9, 37, 64);
+    static readonly Color Sea = Color.FromArgb(14, 78, 122);
+    static readonly Color Aqua = Color.FromArgb(94, 204, 245);
+    static readonly Color Foam = Color.FromArgb(225, 245, 255);
+    static readonly Color Mist = Color.FromArgb(160, 200, 228);
+
+    readonly string _title, _body, _progress, _weather;
+    readonly float _fromFill, _toFill;   // glass level before / after this glass (0..1)
+    readonly Stopwatch _clock = Stopwatch.StartNew();
+    readonly System.Windows.Forms.Timer _frame = new() { Interval = 30 };
+    readonly Font _fTitle, _fBody, _fSmall, _fButton;
+    readonly float _k;
+    readonly int _autoCloseSeconds;
+    RectangleF _drankBtn, _laterBtn;
+    bool _hoverDrank, _hoverLater;
+    double _drankAt = -1;    // clock time when "Drank it" was clicked (plays the fill, then closes)
+    double _closingAt = -1;  // clock time the fade-out started
+
+    public WaterAnswer Answer { get; private set; } = WaterAnswer.Ignored;
+
+    public WaterToast(string title, string body, string progress, string weather, float fromFill, float toFill, int autoCloseSeconds = 60)
+    {
+        _title = title; _body = body; _progress = progress; _weather = weather;
+        _fromFill = Math.Clamp(fromFill, 0, 1); _toFill = Math.Clamp(toFill, 0, 1);
+        _autoCloseSeconds = autoCloseSeconds;
+        _k = DeviceDpi / 96f;
+
+        Text = "Haraka — water";
+        Icon = AppIcon.Shared;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Deep;
+        DoubleBuffered = true;
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(S(392), S(168));
+        Opacity = 0;
+
+        _fTitle = new Font("Segoe UI Semibold", 17 * _k, GraphicsUnit.Pixel);
+        _fBody = new Font("Segoe UI", 13 * _k, GraphicsUnit.Pixel);
+        _fSmall = new Font("Segoe UI", 11.5f * _k, GraphicsUnit.Pixel);
+        _fButton = new Font("Segoe UI Semibold", 12.5f * _k, GraphicsUnit.Pixel);
+
+        Location = ToastStack.Place(this, _k);
+
+        float bx = S(132), by = S(124), bh = S(30);
+        _drankBtn = new RectangleF(bx, by, S(118), bh);
+        _laterBtn = new RectangleF(bx + S(126), by, S(120), bh);
+
+        MouseMove += (_, e) =>
+        {
+            bool d = _drankBtn.Contains(e.Location), l = _laterBtn.Contains(e.Location);
+            if (d != _hoverDrank || l != _hoverLater) { _hoverDrank = d; _hoverLater = l; Invalidate(); }
+            Cursor = d || l ? Cursors.Hand : Cursors.Default;
+        };
+        MouseLeave += (_, _) => { _hoverDrank = _hoverLater = false; Invalidate(); };
+        MouseClick += (_, e) =>
+        {
+            if (_drankAt >= 0 || _closingAt >= 0) return;
+            if (_drankBtn.Contains(e.Location)) { Answer = WaterAnswer.Drank; _drankAt = Now; }
+            else if (_laterBtn.Contains(e.Location)) { Answer = WaterAnswer.Later; _closingAt = Now; }
+        };
+
+        _frame.Tick += (_, _) => OnFrame();
+        _frame.Start();
+    }
+
+    int S(float v) => (int)MathF.Round(v * _k);
+    double Now => _clock.Elapsed.TotalSeconds;
+
+    void OnFrame()
+    {
+        double t = Now;
+        if (_closingAt < 0)
+        {
+            Opacity = Math.Min(1, t / 0.25);
+            if (_drankAt >= 0 && t - _drankAt > 1.4) _closingAt = t;              // let the glass fill, then go
+            else if (_drankAt < 0 && t > _autoCloseSeconds) _closingAt = t;       // ignored: fade away quietly
+        }
+        else
+        {
+            double f = 1 - (t - _closingAt) / 0.35;
+            if (f <= 0) { Close(); return; }
+            Opacity = f;
+        }
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e) => Render(e.Graphics, (float)Now);
+
+    /// <summary>Haraka.exe --water-preview &lt;folder&gt;: renders a few frames of the reminder to a PNG.</summary>
+    public static void RenderPreview(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        using var toast = new WaterToast("Water time", "You just worked out: top up with a glass of water (about 250 ml).",
+            "3 of 7 glasses today (1.75 L goal)", "31° feels-like, 22% humidity · Kuwait City, Kuwait", 3 / 7f, 4 / 7f);
+        var frames = new (float t, double drankAt)[] { (0.3f, -1), (0.62f, -1), (0.9f, -1), (2.5f, -1), (3.3f, 2.6), (4.0f, 2.6) };
+        int w = toast.ClientSize.Width, h = toast.ClientSize.Height;
+        using var sheet = new Bitmap(w * 3, h * 2);
+        using (var g = Graphics.FromImage(sheet))
+            for (int i = 0; i < frames.Length; i++)
+            {
+                using var frame = new Bitmap(w, h);
+                using (var fg = Graphics.FromImage(frame))
+                {
+                    toast._drankAt = frames[i].drankAt;
+                    toast.Render(fg, frames[i].t);
+                }
+                g.DrawImage(frame, (i % 3) * w, (i / 3) * h);
+            }
+        sheet.Save(Path.Combine(dir, "WaterToast.png"));
+    }
+
+    void Render(Graphics g, float t)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int w = ClientSize.Width, h = ClientSize.Height;
+
+        using (var bg = new LinearGradientBrush(new Rectangle(0, 0, w, h), Sea, Deep, LinearGradientMode.Vertical))
+            g.FillRectangle(bg, 0, 0, w, h);
+
+        // Two layers of slow waves along the bottom.
+        DrawWave(g, w, h, baseY: h - S(20), amp: S(5), len: S(120), speed: 34, t, Color.FromArgb(46, Aqua));
+        DrawWave(g, w, h, baseY: h - S(13), amp: S(4), len: S(85), speed: -22, t, Color.FromArgb(58, Aqua));
+
+        // ---- the glass ----
+        var glass = new RectangleF(S(26), S(34), S(72), S(104));
+        float fill = _fromFill;
+        if (_drankAt >= 0) fill = Exercises.Lerp(_fromFill, _toFill, Exercises.Smooth((float)((t - _drankAt) / 1.1)));
+        DrawGlass(g, glass, fill, t);
+
+        // A droplet falls into the glass when the card appears (and again when you tap "Drank it").
+        double dropStart = _drankAt >= 0 ? _drankAt : 0.15;
+        DrawDroplet(g, glass, SurfaceY(glass, fill), (float)(t - dropStart));
+
+        // ---- text ----
+        float tx = S(132);
+        int textW = w - (int)tx - S(14);
+        TextRenderer.DrawText(g, _title, _fTitle, new Point((int)tx, S(14)), Foam, TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, _body, _fBody, new Rectangle((int)tx, S(42), textW, S(36)), Mist,
+            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, _progress, _fSmall, new Rectangle((int)tx, S(82), textW, S(18)),
+            Color.FromArgb(225, Foam), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, _weather, _fSmall, new Rectangle((int)tx, S(100), textW, S(18)),
+            Color.FromArgb(190, Mist), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+
+        // ---- buttons ----
+        DrawButton(g, _drankBtn, _drankAt >= 0 ? "Cheers!" : "Drank it", filled: true, _hoverDrank);
+        DrawButton(g, _laterBtn, "Remind me later", filled: false, _hoverLater);
+
+        using var border = new Pen(Color.FromArgb(70, Aqua));
+        g.DrawRectangle(border, 0, 0, w - 1, h - 1);
+    }
+
+    void DrawWave(Graphics g, int w, int h, float baseY, float amp, float len, float speed, float t, Color c)
+    {
+        var pts = new List<PointF> { new(0, h) };
+        for (float x = 0; x <= w; x += 6)
+            pts.Add(new PointF(x, baseY + amp * MathF.Sin(2 * MathF.PI * (x + speed * t) / len)));
+        pts.Add(new PointF(w, h));
+        using var b = new SolidBrush(c);
+        g.FillPolygon(b, pts.ToArray());
+    }
+
+    void DrawGlass(Graphics g, RectangleF r, float fill, float t)
+    {
+        // Slightly tapered tumbler.
+        float taper = r.Width * 0.12f;
+        PointF tl = new(r.Left, r.Top), tr = new(r.Right, r.Top);
+        PointF bl = new(r.Left + taper, r.Bottom), br = new(r.Right - taper, r.Bottom);
+
+        using var path = new GraphicsPath();
+        path.AddPolygon(new[] { tl, tr, br, bl });
+
+        // Water inside, with a gently moving surface.
+        if (fill > 0.001f)
+        {
+            float surface = SurfaceY(r, fill);
+            var water = new List<PointF>();
+            for (float x = r.Left; x <= r.Right; x += 3)
+                water.Add(new PointF(x, surface + S(2) * MathF.Sin(x / S(9) + t * 3.2f)));
+            water.Add(new PointF(r.Right, r.Bottom + 2));
+            water.Add(new PointF(r.Left, r.Bottom + 2));
+            var state = g.Save();
+            g.SetClip(path);
+            using (var wb = new LinearGradientBrush(new RectangleF(r.Left, surface - 4, r.Width, r.Bottom - surface + 8),
+                       Color.FromArgb(235, Aqua), Color.FromArgb(235, 40, 140, 210), LinearGradientMode.Vertical))
+                g.FillPolygon(wb, water.ToArray());
+            // Little bubbles rising.
+            using var bubble = new SolidBrush(Color.FromArgb(120, Foam));
+            for (int i = 0; i < 4; i++)
+            {
+                float phase = (t * 0.6f + i * 0.27f) % 1f;
+                float by = r.Bottom - S(4) - phase * (r.Bottom - surface - S(4));
+                float bx = r.Left + taper + (r.Width - 2 * taper) * (0.25f + 0.17f * i) + S(2) * MathF.Sin(t * 4 + i);
+                float br2 = S(1.5f + i % 2);
+                if (by > surface + S(3)) g.FillEllipse(bubble, bx - br2, by - br2, 2 * br2, 2 * br2);
+            }
+            g.Restore(state);
+        }
+
+        using var rim = new Pen(Foam, MathF.Max(1.5f, 2.2f * _k)) { LineJoin = LineJoin.Round };
+        g.DrawPath(rim, path);
+        using var shine = new Pen(Color.FromArgb(90, Foam), MathF.Max(1f, 1.6f * _k));
+        g.DrawLine(shine, r.Left + S(9), r.Top + S(12), r.Left + taper + S(7), r.Bottom - S(14));
+    }
+
+    float SurfaceY(RectangleF r, float fill) => r.Bottom - (r.Height - S(6)) * fill - S(3);
+
+    void DrawDroplet(Graphics g, RectangleF glass, float surface, float dt)
+    {
+        if (dt < 0 || dt > 1.3f) return;
+        float cx = glass.Left + glass.Width / 2;
+        float fall = Math.Clamp(dt / 0.55f, 0, 1);
+        if (fall < 1)
+        {
+            float y = glass.Top - S(26) + (surface - glass.Top + S(26)) * fall * fall;
+            float r = S(6);
+            using var path = new GraphicsPath();
+            // Teardrop: circle plus a point on top.
+            path.AddArc(cx - r, y - r, 2 * r, 2 * r, -30, 240);
+            path.AddLine(cx - r * 0.87f, y - r * 0.5f, cx, y - r * 2.3f);
+            path.CloseFigure();
+            using var b = new SolidBrush(Color.FromArgb(240, Aqua));
+            g.FillPath(b, path);
+            using var hl = new SolidBrush(Color.FromArgb(200, Foam));
+            g.FillEllipse(hl, cx - r * 0.45f, y - r * 0.2f, r * 0.5f, r * 0.5f);
+        }
+        else
+        {
+            // Splash: two expanding ripple rings.
+            float k2 = (dt - 0.55f) / 0.75f;
+            float y = surface;
+            for (int i = 0; i < 2; i++)
+            {
+                float kk = Math.Clamp(k2 - i * 0.18f, 0, 1);
+                if (kk <= 0) continue;
+                float rw = S(6) + S(22) * kk, rh = rw * 0.3f;
+                using var p = new Pen(Color.FromArgb((int)(200 * (1 - kk)), Foam), MathF.Max(1f, 1.6f * _k));
+                g.DrawEllipse(p, cx - rw, y - rh, 2 * rw, 2 * rh);
+            }
+        }
+    }
+
+    void DrawButton(Graphics g, RectangleF r, string text, bool filled, bool hover)
+    {
+        using var path = Rounded(r, r.Height / 2);
+        if (filled)
+        {
+            using var b = new SolidBrush(hover ? Color.FromArgb(130, 220, 250) : Aqua);
+            g.FillPath(b, path);
+        }
+        else
+        {
+            using var b = new SolidBrush(Color.FromArgb(hover ? 60 : 30, Foam));
+            g.FillPath(b, path);
+            using var p = new Pen(Color.FromArgb(120, Foam));
+            g.DrawPath(p, path);
+        }
+        TextRenderer.DrawText(g, text, _fButton, Rectangle.Round(r), filled ? Deep : Foam,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+
+    static GraphicsPath Rounded(RectangleF r, float radius)
+    {
+        var p = new GraphicsPath();
+        float d = radius * 2;
+        p.AddArc(r.Left, r.Top, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    // ---------- window plumbing ----------
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x00000008 /* WS_EX_TOPMOST */ | 0x00000080 /* WS_EX_TOOLWINDOW: no taskbar/alt-tab entry */;
+            return cp;
+        }
+    }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int round = 2; // DWMWCP_ROUND (Windows 11)
+        DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        _frame.Stop();
+        base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _frame.Dispose();
+            _fTitle.Dispose(); _fBody.Dispose(); _fSmall.Dispose(); _fButton.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

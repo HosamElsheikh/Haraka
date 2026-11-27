@@ -1,0 +1,255 @@
+# Haraka (حركة)
+
+A tiny Windows tray app for people who work from home, so a workday isn't eight hours in the chair: short guided
+movement breaks every 30 minutes (an animated stick figure shows each move), a stronger workout at the end of the day
+built on r/bodyweightfitness's **Recommended Routine**, progressions that follow how hard things feel, weather-aware
+drink-water reminders, prayer times with the athan, morning and evening azkar, and a daily routine around Teams meetings.
+
+Haraka was called StandUp before. On its first start it copies your settings, history and athan recording from
+`%APPDATA%\StandUp` to `%APPDATA%\Haraka`, and moves the start-with-Windows entry to the new name.
+
+## Build (needs the .NET 8 SDK on Windows)
+
+    dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+
+Copy `publish\Haraka.exe` somewhere permanent (e.g. `%LOCALAPPDATA%\Haraka\`), then run it once.
+On first run it registers itself to start with Windows (HKCU Run key, no admin needed).
+If you move the exe later, toggle "Start with Windows" off and on from the tray menu.
+
+Want no .NET runtime dependency? Use `--self-contained true` instead (bigger exe, ~150 MB unpacked).
+
+## Behaviour
+
+- Lives in the tray. Left-click shows status; right-click for the menu.
+- 1-minute heads-up balloon before each break.
+- The break window stays on top but does **not** steal keyboard focus, so you can't
+  accidentally dismiss it by pressing Enter mid-sentence.
+- No keyboard/mouse input for 5+ minutes (or PC asleep/locked) = you already got up,
+  so the sit timer resets.
+- Snooze 5 min (twice in a row max), Skip, or "Pause for 1 hour" for meetings.
+- **Microsoft Teams meetings**: no exercise window while you're in one (see [Meetings](#meetings)).
+- Exercises that work one side at a time (stretches, bird dog, side planks...) give you a **6-second switch pause**
+  between the sides: a "Switch sides" screen with a countdown, the figure already in the other-side position, and a chime.
+- Settings live in `%APPDATA%\Haraka\settings.json`.
+
+## Your day
+
+Breaks depend on the time of day, so the hard work lands late in the afternoon (when strength and power
+naturally peak) and the rest of the day stays light enough that you're never sweaty before a meeting.
+Set your hours in the tray menu → **Workday starts at** / **Workday ends at** (default 8:30 AM – 4:30 PM).
+
+| When (default times)  | Break              | What you do                                                                 | Length   |
+|-----------------------|--------------------|-----------------------------------------------------------------------------|----------|
+| Start → 3:00 PM       | Move break         | 45 s exercise snack (every 3rd: mobility) + lower-back and hamstring stretch; every 4th break: a kegel set + one stretch | ~3 min |
+| 3:00 PM → finish      | Strength break     | one strength set (rows / squat / hinge, rotating) + one core set + the two stretches | ~4 min |
+| 4:00 PM (once a day)  | End-of-day workout | the Recommended Routine warm-up, 2 rounds of rows + squat, a hinge set, a push-up set, two core sets (of five), a cool-down stretch | ~14 min |
+
+The end-of-day workout fires at its time (30 min before you finish) regardless of the sit timer, at most once a
+day; you can also start it from the tray menu. Every exercise starts with a short "get ready" pause that shows the
+move. Exercises are never dropped to fit; leftover break time goes to a walk.
+
+### The end-of-day workout (Recommended Routine, adapted to what you own)
+
+1. **Warm-up** (30 s each): shoulder band warm-up (or arm circles without a band), squat sky reaches, GMB wrist
+   prep, dead bugs, + arch hangs (pull-up bar) and support hold (dip bars) when you have them, then an easier
+   squat and an easier hinge (one rung below your working level, ~10 easy reps).
+2. **Strength pairs**: rows + squat, twice through (pull-ups replace rows once you have a bar), then a hinge set
+   (+ dips when you have bars) and a push-up set.
+3. **Core**: two of anti-extension (plank family), extension (back-extension family), anti-rotation
+   (side plank / Pallof press), sit-ups and leg raises, rotating. The strength breaks use the same five plus dead bugs.
+4. **Cool-down**: one lower-back or hamstring stretch.
+
+## Progressions ("how did it feel?")
+
+After each break, every exercise that's on a progression gets three buttons: **Really easy**, **Okay**, **Hard**.
+Each progression is a ladder of variants (Recommended Routine style), and each rung has three dose targets,
+mirroring the routine's "start at 3×5, move up at 3×8":
+
+- reps: **5 slow reps → 6–7 → 8**, then the next rung (holds: **20 s → 30 s → 40 s**)
+- **Really easy** → next dose straight away
+- **Okay** → two good days in a row → next dose; from the top dose, the next rung
+- **Hard** → the first time: stay put; two hard days in a row (or a hard day right after moving up) → one step back
+- only one rating per exercise per day counts (the most cautious one), and it takes effect the next time
+- a new rung waits a few days after the last one (a week for kegels, which take months)
+
+Autoregulation research finds that adjusting to how sets feel works about as well as fixed progressions, but
+single ratings are noisy, so the app is slow to go up and quick to come down.
+See or change your levels any time in the tray menu → **My levels**.
+
+| Ladder | Rungs (easiest → hardest); *italic* = needs equipment |
+|---|---|
+| Squat | Assisted squat (door frame) → Squats → Split squat → *Bulgarian split squat* → Beginner / Intermediate / Advanced shrimp squat |
+| Hinge | Romanian deadlift → Single-leg Romanian deadlift → *Banded Nordic curl negatives → Banded Nordic curls → Nordic curl negatives → Nordic curls* |
+| Rows | Door-frame rows → Deep door-frame rows → One-arm door-frame rows |
+| Pull-up | *Scapular pulls → Arch hangs → Pull-up negatives → Pull-ups* |
+| Dip | *Chair dips (stable chair) → Support hold → Negative dips → Dips* |
+| Push-up | Incline push-ups (hands on a desk) → Knee push-ups → Push-ups → *Decline push-ups (feet on a stable chair)* |
+| Sit-up | Crunches → Sit-ups → Overhead sit-ups → V-ups |
+| Leg raise | Bent-knee leg lifts → Lying leg raises → Flutter kicks → *Hanging knee raises → Hanging leg raises* |
+| Anti-extension | Plank → Long-lever plank → *Kneeling ab wheel rollouts* |
+| Anti-rotation | Side plank (knees) → Side plank → *Banded Pallof press* |
+| Extension | Prone leg lifts → Arch body hold → *Reverse hyperextension* |
+| Kegels | 5 × 3 s → 10 × 3 s → 8 × 5 s → 10 × 5 s → 10 × 7 s → 10 × 10 s → standing 10 × 10 s (each + quick squeezes) |
+
+Nordic curls cause heavy soreness, so they only appear in the end-of-day workout, at most every third day.
+
+## Meetings
+
+While you're in a Microsoft Teams call or meeting, Haraka never opens the exercise window. When a break is due you get
+a small **"Stand up for a minute"** card in the corner instead (like the water reminder, no sound; Done / Later). The
+real break waits until the meeting is over, plus a minute to hang up. The 1-minute balloon is skipped, the water card
+loses its sound, the athan plays quietly and only its opening "الله أكبر الله أكبر", and azkar wait. Not typing during a meeting doesn't count as being away.
+"Take a break now" in the tray menu still works whenever you ask for it.
+
+How it knows: Windows records which apps are using the microphone and camera (the data behind the privacy indicator).
+Teams (new Teams `ms-teams.exe`, or classic Teams) holds the microphone for the whole call, even while you're muted.
+So "Teams is running and is using the microphone or camera" means a meeting. Nothing leaves the PC and no Teams sign-in is
+needed. Limits: a meeting where you never join audio and have no camera (e.g. a view-only webinar) isn't detected; use
+"Pause for 1 hour" then. Check it yourself: `Haraka.exe --meeting-check out.txt` while in a call.
+
+**Audio-only calls:** three minutes into a call with your camera off, a card suggests standing or pacing while you
+listen ("Standing" restarts the sit timer). It comes once per call, and the "Stand up for a minute" card says the same
+when the camera is off.
+
+## Daily routine
+
+The exercise breaks are the core. Around them, tray menu → **Daily routine** covers the rest of a working-from-home day
+(each one can be switched off):
+
+- **Workdays.** No break, water or routine reminders on your days off (prayer and azkar continue every day). Automatic
+  from your country (Egypt and the Gulf: Sunday to Thursday; elsewhere Monday to Friday), or tick the days yourself.
+  On a day off the morning azkar are offered once you're at the PC, since there's no first exercise.
+- **Lunch** (default 1:00 PM): "step away from the screen for 20 minutes". "Going now" pauses breaks for 30 minutes.
+  About 20 minutes later, once you're back at the PC, comes **a walk after lunch**: 10–15 minutes of walking blunts the
+  blood-sugar rise after eating, with a weather tip (too hot, cold, or nice out).
+- **Eye rest (20-20-20):** after 20 minutes of continuous screen time, look about 6 m away for 20 seconds. Not during
+  meetings, and not if a break is about to start; any break or minute away from the PC resets the clock.
+- **Weekly desk check:** once a week, mid-morning: screen height and distance, elbows, wrists, feet, back, light.
+- **End-of-day wrap-up** at your end time: today's breaks, active minutes, water and workout; on the last workday of the
+  week the week's totals; and an evening-walk tip for the weather and sunset. "Done for today" stops the exercise, water
+  and routine reminders until tomorrow (prayer and azkar continue). "Working late" brings a **"Still working?"** nudge 45
+  minutes later (at most three times).
+- **Prayer heads-up** (tray → Prayer times and azkar → Heads-up before prayers): "Dhuhr in 10 minutes", so you can wrap up
+  a call. On Fridays Dhuhr is shown as Jumu'ah, with its own lead time (default 30 minutes). An exercise break also
+  waits when a prayer is less than 10 minutes away: you'll be up for the prayer anyway.
+- **Ramadan mode** (automatic from the Umm al-Qura calendar, or On / Off by hand when your local start differs): no
+  water reminders while fasting (Fajr to Maghrib) and a rehydration card 20 minutes after iftar; light breaks only
+  (mobility and stretches); the end-of-day workout is offered 90 minutes after iftar instead; no lunch reminder; the
+  tray shows the time left to iftar.
+- **Calendar (free/busy).** Publish your calendar as free/busy only (Outlook on the web → Settings → Calendar → Shared
+  calendars → Publish a calendar → "Can view when I'm busy" → copy the ICS link) and paste the link in **Set calendar
+  link…**. Only busy blocks are read, no titles or attendees; it is fetched every 15 minutes and the link stays in your
+  settings file. If a meeting would start before your next break is over, the break is taken now while there's room;
+  and 5–15 minutes before an hour or more of back-to-back meetings, a card offers your break now. Recurring meetings,
+  cancelled and moved instances and time zones are handled.
+
+## My week
+
+Tray menu → **My week**: today, the last 7 days and the 7 days before, side by side. It shows active minutes (time
+actually spent on exercises), breaks taken and skipped, stand-ups, walks, average water, workouts and how many
+progression levels you climbed. Kept in `%APPDATA%\Haraka\history.json` (about a year).
+
+## Prayer times, athan and azkar
+
+Tray menu → **Prayer times and azkar**.
+
+- **Prayer times** are calculated on the PC from the location the water reminders found (or the city you typed there), no
+  web service needed. The method is picked from your country (Egypt → Egyptian General Authority, Kuwait, Saudi Arabia,
+  Pakistan/India, North America, otherwise Muslim World League) or choose one yourself. Checked against Aladhan for Cairo.
+  Asr uses the standard shadow length. Always compare with your local mosque or Awqaf calendar.
+- **Athan** at each prayer time: a small card in the corner and the sound (switch it off, or per prayer, in the menu). It is
+  announced once per prayer, only when the app is running at that time. "Stop athan" ends it.
+  **No athan recording is bundled**: choose your own (mp3 / wav / wma / m4a) with "Choose athan recording…", or drop a file
+  named `athan.mp3` (or `.wav`) in `%APPDATA%\Haraka`. Until then a soft bell chime plays instead.
+  **In a meeting** (or while paused) the athan plays quietly and only its opening "الله أكبر الله أكبر": the first 10
+  seconds at 25% volume, fading out. Tune both under "Athan in meetings" (each choice plays a test).
+  `Haraka.exe --athan-check out.txt` checks your recording without playing it.
+- **Azkar** (أذكار الصباح والمساء): the full morning (31) and evening (30) lists from
+  [islambook.com/ar/azkr/1](https://www.islambook.com/ar/azkr/1) and [/2](https://www.islambook.com/ar/azkr/2), word for word
+  (Quran verses in Uthmani script with verse numbers, counts, virtue notes), in the site's font for both Quran and duas:
+  **KFGQPC HAFS Uthmanic Script v3.0** (King Fahd Glorious Quran Printing Complex), built into the exe. The self-test checks
+  the text against checksums taken from the site. Click the text (or press Space) each time you say a dhikr: a ring counts
+  down, a chime plays at zero and the next one comes up; right-click starts a count over. A small card offers them: the **morning azkar after
+  your first completed exercise of the day**, and the **evening azkar from 4:00 PM** (change it in the menu). If an exercise
+  break is about to start (the 4 PM end-of-day workout), the evening azkar come right after it instead of interrupting it,
+  and a break waits while the reader is open. "Read now" opens a reader, one dhikr at a time; "Later" asks again in 20
+  minutes; ignored three times means not again that day.
+
+## Equipment plan
+
+Tick what you own in the tray menu → **My equipment**; new exercises join your ladders straight away.
+Suggested buying order (from the research; prices are rough):
+
+1. **Resistance bands + door anchor** (~$25–60): long loop bands (light ~0.5", medium ~0.75", heavier ~1.25") or a
+   tube set with handles. Unlocks the shoulder band warm-up, Pallof press and banded Nordic curls; fits in a desk
+   drawer. Anchor on the hinge side of a solid door and pull in the direction that closes it.
+2. **Exercise mat** (~$15–35): comfort for floor work, kneeling Nordics and ab wheel.
+3. **Doorway pull-up bar** (~$25–60): measure the door width and molding first; solid, flat molding only.
+   Unlocks scapular pulls, arch hangs, pull-up negatives, pull-ups.
+4. **Nordic curl door strap** (~$15–35), or hook your heels under a heavy sofa: unlocks Nordic curls.
+5. **Gymnastic rings** (~$25–50): ring rows later (not in the app yet).
+6. **Dip station or tall parallettes** (~$40–150): support holds, negative dips, dips. Never use a chair on wheels.
+7. **Ab wheel** (~$10–30, double wheel to start): kneeling rollouts.
+
+## Water reminders
+
+A small blue card in the corner of the screen with its own water-drop sound (three droplets and a few bubbles,
+nothing like the exercise chimes) reminds you to drink through the workday: about once an hour a small amount,
+a glass after the end-of-day workout and, on hot days, a glass before you head home. "Drank it" logs it,
+"Remind me later" asks again in 10 minutes. It pauses while a break window is open or you're away.
+
+How much (conservative, for an indoor desk job):
+
+- **Baseline**: EFSA's adequate intake is 2.0 L (women) / 2.5 L (men) of total water a day, about 80% from drinks
+  (≈ 1.8 L); the workday gets its share of ~16 waking hours → **~900 ml for 8 hours**.
+- **Heat**, by the day's highest feels-like temperature (US National Weather Service heat-index bands):
+  ≥ 26.7 °C **+250 ml**, ≥ 32.2 °C **+500 ml**, ≥ 39.4 °C **+750 ml** (plus an electrolyte tip). Mostly for the
+  commute: offices are cooled, and outdoor weather doesn't describe indoor air (OSHA).
+- **Cold or dry air** (< 5 °C feels-like or < 30% humidity): **+125 ml**; warm drinks such as tea count too.
+- **After the workout**: **+250 ml** (NHS: drink extra after sweating).
+- **Caps**: at most 250 ml per work hour overall and 500 ml in any hour; missed amounts are never piled up.
+  (CDC/NIOSH's 1.4 L/hour limit is for hot outdoor work; drinking far beyond need can lower blood sodium.)
+- Tea and coffee count (NHS). If a doctor has told you to limit fluids, follow that and switch the reminders off.
+
+The weather comes from your connection's approximate location (ipwho.is, falling back to freeipapi.com and
+GeoJS; looked up at most once a day) or a city you type (tray → Water reminders → **Set my city…**, useful on a
+VPN), and Open-Meteo for the forecast (refreshed hourly). You can also set a fixed daily goal (1–2 L).
+Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
+
+## Why these durations
+
+- **Every 30 min**: in a Columbia University trial, breaking up sitting every 30 minutes was what helped blood
+  sugar and blood pressure; every 60 minutes did little.
+- **45 s snacks / sets**: "exercise snack" studies use bouts of about 20–60 s, repeated through the day; 45 s fits
+  a set of 5–8 slow reps, the Recommended Routine's rep range.
+- **Stretches**: ACSM recommends 10–30 s holds. Holds are 30 s; one-sided stretches are 60 s (30 s per side).
+- **Kegels** (NHS, North Bristol NHS physiotherapy, Mayo Clinic): slow squeezes held a few seconds with full
+  relaxation between, building to ten 10-second holds plus quick squeezes, about 3 sets a day; months to see results.
+
+## Sounds
+
+A chime plays when the break starts, at each new exercise, when the switch-sides pause starts and when side 2 starts, and when the
+break ends. Pick a theme from the tray menu → **Notification sound** (Chimes, Bells, Marimba, Soft, Arcade,
+Windows, Off). The water reminder has its own water-drop sound with its own on/off switch.
+
+## Files
+
+- `TrayApp.cs` – timer logic, idle detection, tray menu
+- `BreakForm.cs` – the break window and the "how did it feel?" screen
+- `Progression.cs` – progression ladders, rating rules and the break planner
+- `Exercises.cs` – the built-in exercises, helpers and the exercise catalog
+- `Moves/*.cs` – the Recommended Routine exercises (warm-up, squat, hinge, rows, pull-up, dip, core, kegels)
+- `StickFigure.cs` / `SideFigure.cs` – front- and side-view figures and props (door frame, bars, band, chair…)
+- `Water.cs`, `WaterToast.cs`, `Weather.cs` – water targets, the reminder card, location and weather
+- `Meetings.cs` – Teams meeting detection; `Prayer.cs` – prayer times, athan player; `Azkar.cs` – azkar text, reader, schedule;
+  `InfoToast.cs` – the small corner cards (prayer, azkar, stand-up, routine)
+- `DayCoach.cs` – workdays, Ramadan and the daily routine cards; `CalendarFeed.cs` – free/busy calendar (ICS) reader;
+  `History.cs` – the per-day record behind the wrap-up and My week
+- `Gear.cs` – equipment list; `Sounds.cs` – synthesized sounds; `Native.cs` – startup registration and idle time
+
+Developer switches: `--preview <folder> [name]` renders exercises to PNG contact sheets, `--plan <file> [gear]`
+lists what each break contains, `--selftest <file>` checks the progression rules, water maths, prayer times, azkar text, calendar parsing, Ramadan and workdays,
+`--break-preview <folder> [kind]`, `--water-preview <folder>`, `--toast-preview <folder>` and `--azkar-preview <folder>`
+render the windows, `--water-sound <file.wav>` saves the water sound, `--prayer-times <file> [lat lon [method]]` writes
+today's prayer times, `--meeting-check <file>` says whether a Teams meeting is detected, `--athan-check <file>` checks
+your athan recording, and `--smoke <file>` starts the tray app briefly (never saving anything) and lists every menu.
