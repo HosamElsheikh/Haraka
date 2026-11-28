@@ -285,14 +285,12 @@
   "I drank a glass ({0} ml)": "شربت كوبًا ({0} مل)",
   "I drank half a glass (125 ml)": "شربت نصف كوب (125 مل)",
   "Show a water reminder now": "أظهر تذكير الماء الآن",
-  "Daily goal during work": "الهدف اليومي أثناء العمل",
   "Automatic (from the weather)": "تلقائي (حسب الطقس)",
   "{0} L": "{0} لتر",
   "Reminders on": "التذكيرات مفعّلة",
   "Water sound": "صوت الماء",
   "Set my city…": "حدّد مدينتي…",
   "Weather location: {0}": "موقع الطقس: {0}",
-  "Today: {0} of {1} ml during work": "اليوم: {0} من {1} مل أثناء العمل",
   "(your goal)": "(هدفك)",
   "(from the weather)": "(حسب الطقس)",
   "{0}° feels-like (high {1}°), {2}% humidity": "الإحساس بالحرارة {0}° (العظمى {1}°)، الرطوبة {2}%",
@@ -524,5 +522,9 @@
   "Good game. Drink some water, and sit back down tall before the next one.": "مباراة جيدة. اشرب بعض الماء، واجلس معتدلًا قبل المباراة التالية.",
   "Haraka restarted after a problem": "أُعيد تشغيل حركة بعد مشكلة",
   "What happened is in {0}": "تفاصيل ما حدث في {0}",
-  "Good game!": "مباراة جيدة!"
+  "Good game!": "مباراة جيدة!",
+  "Daily goal": "الهدف اليومي",
+  "Remind me from": "ذكّرني من الساعة",
+  "Until": "حتى الساعة",
+  "Today: {0} of {1} ml": "اليوم: {0} من {1} مل"
 }

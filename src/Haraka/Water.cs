@@ -30,9 +30,10 @@ public static class Hydration
     static double Round50(double ml) => Math.Round(ml / 50) * 50;
 
     /// <summary>Drinks to have during the workday (ml), before any manual override.</summary>
+    /// <summary>Water to drink over `hours` at the PC (the daily reminder window), on top of what meals bring.</summary>
     public static int WorkdayTargetMl(WeatherNow? w, double workHours, bool workoutToday)
     {
-        workHours = Math.Clamp(workHours, 4, 10);
+        workHours = Math.Clamp(workHours, 4, 16);
         double ml = Round50(1800 * workHours / 16);
         if (workoutToday) ml += 250;
         if (w is not null)
@@ -51,7 +52,7 @@ public static class Hydration
 
     /// <summary>How much to suggest at a regular (about hourly) reminder: small, regular amounts.</summary>
     public static int PerReminderMl(int targetMl, double workHours) =>
-        (int)Math.Clamp(Round50(targetMl / Math.Clamp(workHours, 4, 10)), 100, 300);
+        (int)Math.Clamp(Round50(targetMl / Math.Clamp(workHours, 4, 16)), 100, 300);
 
     public static string Describe(int ml) =>
         ml <= 150 ? L.F("half a glass (about {0} ml)", ml) :
@@ -59,8 +60,9 @@ public static class Hydration
 }
 
 /// <summary>
-/// Schedules the drink-water reminders through the workday: a small amount about every hour, a glass after the
-/// end-of-day workout and, on hot days, one before you head home. Waits while a break window is open or you're
+/// Schedules the drink-water reminders through the day, every day (workdays, weekends, evenings while you game): a
+/// small amount about every hour while you're at the PC, a glass after the end-of-day workout and, on hot workdays, one
+/// before you head out. Waits while a break window is open or you're
 /// away, never piles up missed amounts, and refreshes the weather about once an hour.
 /// </summary>
 public sealed class WaterCoach : IFeature
@@ -83,27 +85,32 @@ public sealed class WaterCoach : IFeature
     public string LocationNote { get; private set; } = L.T("locating…");
     public event Action? Changed;
 
+    /// <summary>Look up the weather (tests turn it off so they never go online).</summary>
+    internal bool FetchWeather = true;
+
+    /// <summary>A water card is on screen (tests).</summary>
+    internal bool CardOpen => _toast is not null;
+
+    internal void CloseCard() => _toast?.Close();
+
     public WaterCoach(Settings s, Attention attention, Action<string, string> notify)
     {
         _s = s; _attention = attention; _notify = notify;
     }
 
     static string Today => DateTime.Now.ToString("yyyy-MM-dd");
-    double WorkHours => Math.Max(1, (_s.Workday.EndMinutes - _s.Workday.StartMinutes) / 60.0);
+    /// <summary>Length of the daily reminder window (8:00–23:00 by default).</summary>
+    double WindowHours => Math.Max(1, (_s.Water.UntilMinutes - _s.Water.FromMinutes) / 60.0);
 
     public int TargetMl => _s.Water.GoalMlOverride > 0
         ? _s.Water.GoalMlOverride
-        : Hydration.WorkdayTargetMl(Weather, WorkHours, _s.State.FinisherDate == Today);
+        : Hydration.WorkdayTargetMl(Weather, WindowHours, _s.State.FinisherDate == Today);
 
     public int MlToday { get { RollDay(); return _s.State.WaterMl; } }
 
-    int PerReminder => Hydration.PerReminderMl(TargetMl, WorkHours);
+    int PerReminder => Hydration.PerReminderMl(TargetMl, WindowHours);
 
-    bool InWorkHours(DateTime now)
-    {
-        int m = now.Hour * 60 + now.Minute;
-        return m >= _s.Workday.StartMinutes && m < _s.Workday.EndMinutes;
-    }
+    bool InWindow(int minutes) => minutes >= _s.Water.FromMinutes && minutes < _s.Water.UntilMinutes;
 
     void RollDay()
     {
@@ -119,8 +126,9 @@ public sealed class WaterCoach : IFeature
     int DrunkLastHour(DateTime now) => _log.Where(d => now - d.At < TimeSpan.FromHours(1)).Sum(d => d.Ml);
 
     /// <summary>
-    /// Called every second. No cards on days off, while fasting in Ramadan, after "Done for today", while a break window
-    /// is open or reminders are paused; in a meeting the card still comes, without its sound.
+    /// Called every second. Every day of the week inside the reminder window, also after "Done for today" (that only
+    /// stops the work reminders). No cards while fasting in Ramadan, during a game, while a break window is open or
+    /// reminders are paused; in a meeting the card still comes, without its sound.
     /// </summary>
     public void Tick(Moment m)
     {
@@ -129,27 +137,30 @@ public sealed class WaterCoach : IFeature
         _quiet = m.Meeting;
         RollDay();
 
-        if ((Weather is null || now - Weather.FetchedAt > TimeSpan.FromMinutes(60)) &&
+        if (FetchWeather && (Weather is null || now - Weather.FetchedAt > TimeSpan.FromMinutes(60)) &&
             now - _lastFetchAttempt > TimeSpan.FromMinutes(Weather is null ? 5 : 30) && !_fetching)
             _ = RefreshWeatherAsync();
 
-        bool active = m.Workday && !m.DayClosed && !m.Fasting;
+        bool active = !m.Fasting;
+        // The clock runs even while a card may not show (a game, a meeting break): a reminder that falls due during a
+        // game comes right after it, not 15 minutes later.
+        if (_next is null && _s.Water.Enabled && active && InWindow(now.Hour * 60 + now.Minute)) _next = now.AddMinutes(15);
         if (!_s.Water.Enabled || _toast is not null || !active || !_attention.May(Priority.Nudge, m, meetingCard: true)) return;
         if (idle > TimeSpan.FromMinutes(2)) return;            // you're away; remind when you're back
         int nowMin = now.Hour * 60 + now.Minute;
 
-        // One-off reminders first (they may fall just after the workday ends, e.g. after the workout).
-        if (_special is DateTime sp && now >= sp && nowMin < _s.Workday.EndMinutes + 60)
+        // One-off reminders first (e.g. after the workout).
+        if (_special is DateTime sp && now >= sp && nowMin < _s.Water.UntilMinutes)
         {
             Show(_specialReason, _specialMl, special: true);
             return;
         }
 
-        if (!InWorkHours(now)) return;
+        if (!InWindow(nowMin)) return;
 
-        // On hot days: a glass about 15 minutes before you head out.
-        if (!_commuteDone && Weather is not null && Hydration.Band(Hydration.HottestToday(Weather)) >= Hydration.HeatBand.Caution &&
-            nowMin >= _s.Workday.EndMinutes - 15)
+        // On hot workdays: a glass about 15 minutes before you head out.
+        if (!_commuteDone && m.Workday && !m.DayClosed && Weather is not null && Hydration.Band(Hydration.HottestToday(Weather)) >= Hydration.HeatBand.Caution &&
+            nowMin >= _s.Workday.EndMinutes - 15 && nowMin < _s.Workday.EndMinutes)
         {
             _commuteDone = true;
             // Skip it if you've just had a drink (e.g. the after-workout glass) or another one-off is still pending.
@@ -162,7 +173,7 @@ public sealed class WaterCoach : IFeature
 
         if (_next is null)
         {
-            // First reminder ~15 minutes into the day (or after you sit down, if later).
+            // First reminder ~15 minutes after the window opens (or after you sit down, if later).
             _next = now.AddMinutes(15);
             return;
         }
@@ -295,7 +306,7 @@ public sealed class WaterCoach : IFeature
         var drank = new ToolStripMenuItem(L.F("I drank a glass ({0} ml)", Hydration.GlassMl), null, (_, _) => Log(Hydration.GlassMl));
         var drankHalf = new ToolStripMenuItem(L.T("I drank half a glass (125 ml)"), null, (_, _) => Log(125));
         var now = new ToolStripMenuItem(L.T("Show a water reminder now"), null, (_, _) => ShowNow());
-        var goal = MenuHelpers.Choice(L.T("Daily goal during work"), new[] { 0, 1000, 1500, 2000 },
+        var goal = MenuHelpers.Choice(L.T("Daily goal"), new[] { 0, 1000, 1500, 2000, 2500 },
             ml => ml == 0 ? L.T("Automatic (from the weather)") : L.F("{0} L", (ml / 1000.0).ToString("0.0")),
             () => _s.Water.GoalMlOverride, ml => { _s.Water.GoalMlOverride = ml; _s.Save(); Changed?.Invoke(); });
         var on = new ToolStripMenuItem(L.T("Reminders on"), null, (_, _) => { _s.Water.Enabled = !_s.Water.Enabled; _s.Save(); Changed?.Invoke(); });
@@ -319,9 +330,15 @@ public sealed class WaterCoach : IFeature
             info, weather, new ToolStripSeparator(), drank, drankHalf, now, new ToolStripSeparator(), on, sound, goal, city,
             new ToolStripSeparator(), MenuHelpers.Info(WeatherService.Credits),
         });
+        int[] fromTimes = { 6 * 60, 7 * 60, 8 * 60, 9 * 60, 10 * 60, 11 * 60, 12 * 60 };
+        int[] untilTimes = { 20 * 60, 21 * 60, 22 * 60, 23 * 60, 24 * 60 };
+        root.DropDownItems.Insert(root.DropDownItems.IndexOf(goal) + 1, MenuHelpers.Choice(L.T("Remind me from"), fromTimes, MenuHelpers.Clock,
+            () => _s.Water.FromMinutes, v => { _s.Water.FromMinutes = v; _s.Save(); Changed?.Invoke(); }));
+        root.DropDownItems.Insert(root.DropDownItems.IndexOf(goal) + 2, MenuHelpers.Choice(L.T("Until"), untilTimes, MenuHelpers.Clock,
+            () => _s.Water.UntilMinutes, v => { _s.Water.UntilMinutes = v; _s.Save(); Changed?.Invoke(); }));
         root.DropDownOpening += (_, _) =>
         {
-            info.Text = L.F("Today: {0} of {1} ml during work", MlToday, TargetMl) + " " + (_s.Water.GoalMlOverride > 0 ? L.T("(your goal)") : L.T("(from the weather)"));
+            info.Text = L.F("Today: {0} of {1} ml", MlToday, TargetMl) + " " + (_s.Water.GoalMlOverride > 0 ? L.T("(your goal)") : L.T("(from the weather)"));
             weather.Text = Weather is WeatherNow w
                 ? L.F("{0}° feels-like (high {1}°), {2}% humidity", Math.Round(w.FeelsLikeC), Math.Round(w.TodayMaxFeelsLikeC), Math.Round(w.HumidityPct)) + " · " + LocationNote
                 : L.F("Weather: {0}", LocationNote);

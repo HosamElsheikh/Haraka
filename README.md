@@ -231,26 +231,29 @@ Suggested buying order (from the research; prices are rough):
 ## Water reminders
 
 A small blue card in the corner of the screen with its own water-drop sound (three droplets and a few bubbles,
-nothing like the exercise chimes) reminds you to drink through the workday: about once an hour a small amount,
-a glass after the end-of-day workout and, on hot days, a glass before you head home. "Drank it" logs it,
-"Remind me later" asks again in 10 minutes. It pauses while a break window is open or you're away.
+nothing like the exercise chimes) reminds you to drink **every day** between 8:00 and 23:00 (tray → Water reminders
+→ **Remind me from / Until**): workdays, weekends and evenings alike, and also after "Done for today" (that only
+stops the work reminders). About once an hour a small amount while you're at the PC, a glass after the end-of-day
+workout and, on hot workdays, a glass before you head out. "Drank it" logs it, "Remind me later" asks again in 10
+minutes. It waits while a break window is open, during a game (a reminder that falls due mid-game comes right after
+it) or while you're away, and stays off while fasting in Ramadan.
 
 How much (conservative, for an indoor desk job):
 
 - **Baseline**: EFSA's adequate intake is 2.0 L (women) / 2.5 L (men) of total water a day, about 80% from drinks
-  (≈ 1.8 L); the workday gets its share of ~16 waking hours → **~900 ml for 8 hours**.
+  (≈ 1.8 L); the reminder window gets its share of ~16 waking hours → **~1.7 L for 8:00–23:00** (~900 ml for 8 hours).
 - **Heat**, by the day's highest feels-like temperature (US National Weather Service heat-index bands):
   ≥ 26.7 °C **+250 ml**, ≥ 32.2 °C **+500 ml**, ≥ 39.4 °C **+750 ml** (plus an electrolyte tip). Mostly for the
   commute: offices are cooled, and outdoor weather doesn't describe indoor air (OSHA).
 - **Cold or dry air** (< 5 °C feels-like or < 30% humidity): **+125 ml**; warm drinks such as tea count too.
 - **After the workout**: **+250 ml** (NHS: drink extra after sweating).
-- **Caps**: at most 250 ml per work hour overall and 500 ml in any hour; missed amounts are never piled up.
+- **Caps**: at most 250 ml per hour overall and 500 ml in any hour; missed amounts are never piled up.
   (CDC/NIOSH's 1.4 L/hour limit is for hot outdoor work; drinking far beyond need can lower blood sodium.)
 - Tea and coffee count (NHS). If a doctor has told you to limit fluids, follow that and switch the reminders off.
 
 The weather comes from your connection's approximate location (ipwho.is, falling back to freeipapi.com and
 GeoJS; looked up at most once a day) or a city you type (tray → Water reminders → **Set my city…**, useful on a
-VPN), and Open-Meteo for the forecast (refreshed hourly). You can also set a fixed daily goal (1–2 L).
+VPN), and Open-Meteo for the forecast (refreshed hourly). You can also set a fixed daily goal (1–2.5 L).
 Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
 
 ## Why these durations

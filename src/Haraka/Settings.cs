@@ -40,6 +40,8 @@ public sealed class WaterSettings
     public bool Enabled { get; set; } = true;
     public bool Sound { get; set; } = true;
     public int GoalMlOverride { get; set; }             // 0 = automatic (from the weather)
+    public int FromMinutes { get; set; } = 8 * 60;      // reminders from this time…
+    public int UntilMinutes { get; set; } = 23 * 60;    // …until this time, every day (workdays, weekends, evenings)
 }
 
 /// <summary>Where you are (for the weather and prayer times). Looked up at most once a day, or when the typed city changes.</summary>
