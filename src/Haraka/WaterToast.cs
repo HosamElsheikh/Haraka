@@ -59,8 +59,9 @@ public sealed class WaterToast : Form
         Location = ToastStack.Place(this, _k);
 
         float bx = S(132), by = S(124), bh = S(30);
-        _drankBtn = new RectangleF(bx, by, S(118), bh);
-        _laterBtn = new RectangleF(bx + S(126), by, S(120), bh);
+        // "Drank it" at the end of the row (right in English, left in Arabic), "Remind me later" before it.
+        _drankBtn = new RectangleF(L.Rtl ? bx : bx + S(128), by, S(118), bh);
+        _laterBtn = new RectangleF(L.Rtl ? bx + S(126) : bx, by, S(120), bh);
 
         MouseMove += (_, e) =>
         {
@@ -267,12 +268,10 @@ public sealed class WaterToast : Form
         }
         else
         {
-            using var b = new SolidBrush(Color.FromArgb(hover ? 60 : 30, Foam));
+            using var b = new SolidBrush(hover ? Tones.TouchHover : Tones.TouchBack);   // "later": the third colour
             g.FillPath(b, path);
-            using var p = new Pen(Color.FromArgb(120, Foam));
-            g.DrawPath(p, path);
         }
-        TextRenderer.DrawText(g, text, _fButton, Rectangle.Round(r), filled ? Deep : Foam,
+        TextRenderer.DrawText(g, text, _fButton, Rectangle.Round(r), filled ? Deep : Tones.TouchText,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 

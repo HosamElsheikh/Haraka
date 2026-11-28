@@ -381,9 +381,10 @@ public sealed class LinkPrompt : Form
             AutoSize = false, Bounds = new Rectangle(12, 10, 436, 74),
         };
         _box = new TextBox { Text = current, Bounds = new Rectangle(12, 92, 436, 24) };
-        var ok = new Button { Text = L.T("Save"), DialogResult = DialogResult.OK, Bounds = new Rectangle(292, 136, 75, 28) };
-        var cancel = new Button { Text = L.T("Cancel"), DialogResult = DialogResult.Cancel, Bounds = new Rectangle(373, 136, 75, 28) };
+        var ok = new Button { Text = L.T("Save"), DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = L.T("Cancel"), DialogResult = DialogResult.Cancel };
         Controls.AddRange(new Control[] { label, _box, ok, cancel });
+        Tones.Dialog(this, ok, cancel, y: 136);
         AcceptButton = ok;
         CancelButton = cancel;
         ok.Click += (_, e) =>

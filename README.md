@@ -23,7 +23,7 @@ every push and pull request; the exe is attached to each run as an artifact.
 
 ## Language
 
-Tray menu → **Language**: Automatic (follows Windows' display language), English or العربية. Haraka restarts in the
+Tray menu → **Haraka → Language**: Automatic (follows Windows' display language), English or العربية. Haraka restarts in the
 new language. Arabic lays the windows and menus out right to left.
 
 Every text the app shows goes through `L.T("…")` / `L.F("…", values)` with the English as the key, and
@@ -35,12 +35,19 @@ To add a language: a `Lang/xx.json`, an `EmbeddedResource` line in the csproj an
 
 `%APPDATA%\Haraka\settings.json`, grouped by feature (Breaks, Workday, Training, Water, Location, Prayers, Azkar,
 Routine, Games, App, State) and versioned. Older flat files are upgraded on start, with the original kept as
-`settings.json.v2.bak`. Tray menu → **Share settings** exports your preferences to a file a friend can import; the
+`settings.json.v2.bak`. Tray menu → **Haraka → Share settings** exports your preferences to a file a friend can import; the
 export never includes your location, calendar link, athan file, levels or history, and importing keeps yours.
 
 ## Behaviour
 
-- Lives in the tray. Left-click shows status; right-click for the menu.
+- Lives in the tray as **three icons**, each with its own menu: **workouts** (the logo: breaks, levels, equipment,
+  after games, daily routine, workday hours), **water** (a drop: today's water, goal, reminder hours, city) and
+  **prayer and azkar** (a crescent: prayer times, athan, azkar). Pause, Exit and the **Haraka** submenu (sound,
+  share settings, language, start with Windows) are in all three. Left-click an icon for its status. Windows may put
+  new icons in the hidden-icons area (^): drag them next to the clock to keep them in view.
+- Buttons use three colours everywhere: **mint** for the way forward (Next, Done, Save), at the end of the row
+  (right in English, left in Arabic); **periwinkle** for "not now" (Snooze, Back, Later); **red** for leaving
+  without finishing (Skip break, Close, Cancel, Not today).
 - 1-minute heads-up balloon before each break.
 - The break window stays on top but does **not** steal keyboard focus, so you can't
   accidentally dismiss it by pressing Enter mid-sentence.
@@ -185,7 +192,7 @@ progression levels you climbed. Kept in `%APPDATA%\Haraka\history.json` (about a
 
 ## Prayer times, athan and azkar
 
-Tray menu → **Prayer times and azkar**.
+The **prayer and azkar** tray icon (the crescent).
 
 - **Prayer times** are calculated on the PC from the location the water reminders found (or the city you typed there), no
   web service needed. The method is picked from your country (Egypt → Egyptian General Authority, Kuwait, Saudi Arabia,
@@ -231,7 +238,7 @@ Suggested buying order (from the research; prices are rough):
 ## Water reminders
 
 A small blue card in the corner of the screen with its own water-drop sound (three droplets and a few bubbles,
-nothing like the exercise chimes) reminds you to drink **every day** between 8:00 and 23:00 (tray → Water reminders
+nothing like the exercise chimes) reminds you to drink **every day** between 8:00 and 23:00 (the **water** tray icon
 → **Remind me from / Until**): workdays, weekends and evenings alike, and also after "Done for today" (that only
 stops the work reminders). About once an hour a small amount while you're at the PC, a glass after the end-of-day
 workout and, on hot workdays, a glass before you head out. "Drank it" logs it, "Remind me later" asks again in 10
@@ -252,7 +259,7 @@ How much (conservative, for an indoor desk job):
 - Tea and coffee count (NHS). If a doctor has told you to limit fluids, follow that and switch the reminders off.
 
 The weather comes from your connection's approximate location (ipwho.is, falling back to freeipapi.com and
-GeoJS; looked up at most once a day) or a city you type (tray → Water reminders → **Set my city…**, useful on a
+GeoJS; looked up at most once a day) or a city you type (the water tray icon → **Set my city…**, useful on a
 VPN), and Open-Meteo for the forecast (refreshed hourly). You can also set a fixed daily goal (1–2.5 L).
 Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
 
@@ -269,7 +276,7 @@ Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
 ## Sounds
 
 A chime plays when the break starts, at each new exercise, when the switch-sides pause starts and when side 2 starts, and when the
-break ends. Pick a theme from the tray menu → **Notification sound** (Chimes, Bells, Marimba, Soft, Arcade,
+break ends. Pick a theme from the tray menu → **Haraka → Notification sound** (Chimes, Bells, Marimba, Soft, Arcade,
 Windows, Off). The water reminder has its own water-drop sound with its own on/off switch.
 
 ## Files
@@ -283,7 +290,7 @@ The app is in `src/Haraka`, the tests in `tests/Haraka.Tests`.
 - `Core/Feature.cs` – the feature contract (`Tick`, `AddMenu`, `Status`) and the menu builder; `Core/L.cs` – translations
 - Features: `BreakCoach.cs` (sit timer and breaks), `Water.cs` (WaterCoach), `Prayer.cs` (PrayerCoach),
   `Azkar.cs` (AzkarCoach), `DayCoach.cs` (workdays, Ramadan, daily routine), `GameCoach.cs` (after-game breaks)
-- `TrayApp.cs` – the shell: builds the Moment, ticks the features, tray menu; `Settings.cs` – settings, upgrade,
+- `TrayApp.cs` – the shell: builds the Moment, ticks the features, the three tray icons and menus; `Core/Tones.cs` – button colours; `Settings.cs` – settings, upgrade,
   export/import
 - `BreakForm.cs` – the break window and the "how did it feel?" screen
 - `Progression.cs` – progression ladders, rating rules and the break planner

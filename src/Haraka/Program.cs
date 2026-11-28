@@ -120,6 +120,18 @@ internal static class Program
             AppIcon.SaveIco(args[1]);
             return;
         }
+        // Haraka.exe --tray-icons <folder>  → saves the three tray icons as PNGs at 16, 24, 32 and 64 px.
+        if (args.Length >= 2 && args[0] == "--tray-icons")
+        {
+            Directory.CreateDirectory(args[1]);
+            foreach (var kind in Enum.GetValues<AppIcon.Kind>())
+                foreach (int size in new[] { 16, 24, 32, 64 })
+                {
+                    using var bmp = AppIcon.Render(size, kind);
+                    bmp.Save(Path.Combine(args[1], $"icon-{kind}-{size}.png"));
+                }
+            return;
+        }
 
         // Only one instance (it starts with Windows, so a second manual launch should do nothing).
         // Haraka.exe --after <pid>: started by a restart (e.g. a language change); wait for the old copy to exit first.

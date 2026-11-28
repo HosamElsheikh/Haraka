@@ -370,9 +370,10 @@ public sealed class CityPrompt : Form
             AutoSize = false, Bounds = new Rectangle(12, 10, 356, 40),
         };
         _box = new TextBox { Text = current, Bounds = new Rectangle(12, 54, 356, 24) };
-        var ok = new Button { Text = L.T("Save"), DialogResult = DialogResult.OK, Bounds = new Rectangle(212, 92, 75, 28) };
-        var cancel = new Button { Text = L.T("Cancel"), DialogResult = DialogResult.Cancel, Bounds = new Rectangle(293, 92, 75, 28) };
+        var ok = new Button { Text = L.T("Save"), DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = L.T("Cancel"), DialogResult = DialogResult.Cancel };
         Controls.AddRange(new Control[] { label, _box, ok, cancel });
+        Tones.Dialog(this, ok, cancel, y: 92);
         AcceptButton = ok;
         CancelButton = cancel;
     }

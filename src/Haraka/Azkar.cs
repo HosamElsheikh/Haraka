@@ -136,11 +136,12 @@ public sealed class AzkarForm : Form
             else { Finished = true; Close(); }
         };
         _later.Click += (_, _) => Close();
+        Tones.Apply(_later, Tone.Danger, Accent, Bg);
+        Tones.Apply(_back, Tone.Touch, Accent, Bg);
+        Tones.Apply(_next, Tone.Primary, Accent, Bg);
+        // Close (red) · Back · Next at the end of the row (right in English, left in Arabic).
         int pad = S(32), gap = S(12), y = S(582), h = S(44);
-        int bw = (ClientSize.Width - 2 * pad - 2 * gap) / 3;
-        _back.SetBounds(pad, y, bw, h);
-        _later.SetBounds(pad + bw + gap, y, bw, h);
-        _next.SetBounds(pad + 2 * (bw + gap), y, bw, h);
+        Tones.Row(pad, ClientSize.Width - pad, y, h, gap, _later, _back, _next);
         UpdateButtons();
         MouseDown += OnMouseDown;
         MouseMove += (_, e) => Cursor = _box.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
@@ -223,7 +224,8 @@ public sealed class AzkarForm : Form
             foreach (int page in morning ? new[] { 0, 4, 6, 9, 10, 16, 26, 27 } : new[] { 1, 9, 10 })
             {
                 using var f = new AzkarForm(morning);
-                _ = f.Handle;
+                f.Opacity = 0;   // shown but see-through, so the buttons render too
+                f.Show();
                 f._index = page;
                 if (page == 27) f._left[page] = Math.Max(1, f._items[page].Count * 3 / 10);   // show a count in progress
                 f.UpdateButtons();

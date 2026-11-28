@@ -1,7 +1,8 @@
 namespace Haraka;
 
 /// <summary>
-/// Lives in the system tray. Once a second it works out the shared picture of "now" (<see cref="Moment"/>) and lets
+/// Lives in the system tray as three icons: workouts (the logo), water, and prayer and azkar, each with its own menu
+/// and status; pause, the app settings and Exit are in all three. Once a second it works out the shared picture of "now" (<see cref="Moment"/>) and lets
 /// each feature act on it; the features bring their own menus and status. What may appear on screen, and when, is
 /// decided in one place: <see cref="Attention"/>. App-wide settings (pause, workday hours, sounds, start with Windows)
 /// live here.
@@ -9,12 +10,12 @@ namespace Haraka;
 public sealed class TrayApp : ApplicationContext
 {
     readonly Settings _s = Settings.Load();
-    readonly NotifyIcon _tray;
-    readonly Icon _icon;
+    readonly NotifyIcon _tray;                 // workouts: the main icon (notifications come from it)
+    readonly NotifyIcon _waterTray, _prayerTray;
+    readonly Icon[] _icons;
+    readonly List<ToolStripMenuItem> _pauseItems = new(), _autoStartItems = new();
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
     readonly ToolStripMenuItem _status = new() { Enabled = false };
-    readonly ToolStripMenuItem _pause = new();       // texts are set once the language is known
-    readonly ToolStripMenuItem _autoStart = new();
 
     readonly Attention _attention = new();
     readonly CalendarFeed _calendar;
@@ -33,8 +34,6 @@ public sealed class TrayApp : ApplicationContext
     public TrayApp()
     {
         L.Init(_s.App.Language);
-        _pause.Text = L.T("Pause for 1 hour");
-        _autoStart.Text = L.T("Start with Windows");
         if (!Settings.DisableSaving) AutoStart.MigrateFromStandUp();   // renamed from StandUp: keep starting with Windows
         bool firstRun = !_s.App.FirstRunDone;
         if (firstRun)
@@ -45,8 +44,11 @@ public sealed class TrayApp : ApplicationContext
         }
         Sounds.Theme = Sounds.Themes.Contains(_s.App.SoundTheme) ? _s.App.SoundTheme : Sounds.DefaultTheme;
 
-        _icon = AppIcon.Create();
-        _tray = new NotifyIcon { Icon = _icon, Visible = true, Text = "Haraka" };
+        // Created prayer → water → workouts, so Windows shows them in that order with the logo nearest the clock.
+        _icons = new[] { AppIcon.Create(32, AppIcon.Kind.Prayer), AppIcon.Create(32, AppIcon.Kind.Water), AppIcon.Create(32, AppIcon.Kind.Workouts) };
+        _prayerTray = new NotifyIcon { Icon = _icons[0], Visible = true, Text = "Haraka" };
+        _waterTray = new NotifyIcon { Icon = _icons[1], Visible = true, Text = "Haraka" };
+        _tray = new NotifyIcon { Icon = _icons[2], Visible = true, Text = "Haraka" };
 
         // ---- the features ----
         _calendar = new CalendarFeed(_s);
@@ -57,7 +59,7 @@ public sealed class TrayApp : ApplicationContext
         _day = new DayCoach(_s, _calendar, _attention, _breaks, _water, Notify);
         _games = new GameCoach(_s, _attention, _breaks, _breaks, _azkar);
         _tickOrder = new IFeature[] { _water, _prayer, _azkar, _day, _games, _breaks };
-        _statusOrder = new IFeature[] { _games, _breaks, _water, _prayer };
+        _statusOrder = new IFeature[] { _games, _breaks };
 
         // What a finished break means for the others.
         _breaks.Ended += o =>
@@ -71,37 +73,30 @@ public sealed class TrayApp : ApplicationContext
         _day.Changed += UpdateStatus;
         _games.Changed += UpdateStatus;
 
-        // ---- the tray menu ----
+        // ---- the tray menus: workouts, water, prayer and azkar ----
         var menu = new MenuBuilder();
         menu.Add(MenuBuilder.Status, _status);
         menu.Separator(MenuBuilder.Status);
-        _pause.Click += (_, _) => { if (_pausedUntil is null) Pause(TimeSpan.FromHours(1)); else Resume(); };
-        menu.Add(MenuBuilder.Pause, _pause);
-        menu.Separator(MenuBuilder.Pause);
-        foreach (var f in new IFeature[] { _breaks, _day, _water, _prayer, _azkar, _games }) f.AddMenu(menu);
+        foreach (var f in new IFeature[] { _breaks, _day, _games }) f.AddMenu(menu);
         menu.Separator(MenuBuilder.Gear);
         menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice(L.T("Workday starts at"), new[] { 7 * 60, 7 * 60 + 30, 8 * 60, 8 * 60 + 30, 9 * 60, 9 * 60 + 30, 10 * 60 },
             MenuHelpers.Clock, () => _s.Workday.StartMinutes, v => { _s.Workday.StartMinutes = v; _s.Save(); UpdateStatus(); }));
         menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice(L.T("Workday ends at"), new[] { 15 * 60 + 30, 16 * 60, 16 * 60 + 30, 17 * 60, 17 * 60 + 30, 18 * 60 },
             MenuHelpers.Clock, () => _s.Workday.EndMinutes, v => { _s.Workday.EndMinutes = v; _s.Save(); UpdateStatus(); }));
-        menu.Add(MenuBuilder.App, SoundMenu());
-        menu.Add(MenuBuilder.App, ShareMenu());
-        menu.Add(MenuBuilder.App, LanguageMenu());
-        _autoStart.Click += (_, _) => { AutoStart.Set(!AutoStart.IsEnabled); _autoStart.Checked = AutoStart.IsEnabled; };
-        menu.Add(MenuBuilder.App, _autoStart);
-        menu.Separator(MenuBuilder.App);
-        menu.Add(MenuBuilder.Exit, new ToolStripMenuItem(L.T("Exit"), null, (_, _) => ExitThread()));
+        AddShared(menu);
 
-        var strip = new ContextMenuStrip { RightToLeft = L.Rtl ? RightToLeft.Yes : RightToLeft.No };
-        strip.Items.AddRange(menu.Build().ToArray());
-        strip.Opening += (_, _) => { UpdateStatus(); _autoStart.Checked = AutoStart.IsEnabled; };
-        _tray.ContextMenuStrip = strip;
-        _tray.MouseClick += (_, e) =>
-        {
-            if (e.Button != MouseButtons.Left) return;
-            UpdateStatus();
-            _tray.ShowBalloonTip(3000, "Haraka", _status.Text ?? "", ToolTipIcon.None);
-        };
+        var waterMenu = new MenuBuilder();
+        _water.AddMenu(waterMenu);
+        AddShared(waterMenu);
+
+        var prayerMenu = new MenuBuilder();
+        _prayer.AddMenu(prayerMenu);
+        _azkar.AddMenu(prayerMenu);
+        AddShared(prayerMenu);
+
+        Hook(_tray, menu.Build().ToList(), null, () => _status.Text);
+        Hook(_waterTray, waterMenu.BuildFlat("water", out var waterOpening), waterOpening, () => WaterLine);
+        Hook(_prayerTray, prayerMenu.BuildFlat("prayer", out var prayerOpening), prayerOpening, () => PrayerLine);
 
         UpdateStatus();
         _tick.Tick += (_, _) => Tick();
@@ -115,6 +110,51 @@ public sealed class TrayApp : ApplicationContext
     }
 
     void Notify(string title, string text) => _tray.ShowBalloonTip(4000, title, text, ToolTipIcon.Info);
+
+    /// <summary>In every tray menu: pause, the app settings (in a Haraka submenu) and Exit.</summary>
+    void AddShared(MenuBuilder menu)
+    {
+        var pause = new ToolStripMenuItem(_pausedUntil is null ? L.T("Pause for 1 hour") : L.T("Resume reminders"));
+        pause.Click += (_, _) => { if (_pausedUntil is null) Pause(TimeSpan.FromHours(1)); else Resume(); };
+        _pauseItems.Add(pause);
+        menu.Separator(MenuBuilder.App);
+        menu.Add(MenuBuilder.App, pause);
+
+        var app = new ToolStripMenuItem(L.T("Haraka"));
+        var autoStart = new ToolStripMenuItem(L.T("Start with Windows"));
+        autoStart.Click += (_, _) => { AutoStart.Set(!AutoStart.IsEnabled); RefreshShared(); };
+        _autoStartItems.Add(autoStart);
+        app.DropDownItems.AddRange(new ToolStripItem[] { SoundMenu(), ShareMenu(), LanguageMenu(), autoStart });
+        menu.Add(MenuBuilder.App, app);
+        menu.Separator(MenuBuilder.Exit);
+        menu.Add(MenuBuilder.Exit, new ToolStripMenuItem(L.T("Exit"), null, (_, _) => ExitThread()));
+    }
+
+    void RefreshShared()
+    {
+        foreach (var p in _pauseItems) p.Text = _pausedUntil is null ? L.T("Pause for 1 hour") : L.T("Resume reminders");
+        foreach (var a in _autoStartItems) a.Checked = AutoStart.IsEnabled;
+    }
+
+    /// <summary>Gives a tray icon its menu; left-click shows its status line.</summary>
+    void Hook(NotifyIcon icon, List<ToolStripItem> items, Action? opening, Func<string?> status)
+    {
+        var strip = new ContextMenuStrip { RightToLeft = L.Rtl ? RightToLeft.Yes : RightToLeft.No };
+        strip.Items.AddRange(items.ToArray());
+        strip.Opening += (_, _) => { UpdateStatus(); RefreshShared(); opening?.Invoke(); };
+        icon.ContextMenuStrip = strip;
+        icon.MouseClick += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            UpdateStatus();
+            icon.ShowBalloonTip(3000, "Haraka", status() ?? "", ToolTipIcon.None);
+        };
+    }
+
+    string WaterLine => _last is Moment m && _water.Status(m) is { } w ? w : L.T("Water reminders");
+    string PrayerLine => _last is Moment m && _prayer.Status(m) is { } p ? p : L.T("Prayer times and azkar");
+
+    static void Tip(NotifyIcon icon, string text) => icon.Text = text.Length > 120 ? text[..120] : text;
 
     /// <summary>The shared picture of "now", then every feature acts on it.</summary>
     void Tick()
@@ -144,14 +184,14 @@ public sealed class TrayApp : ApplicationContext
     void Pause(TimeSpan duration)
     {
         _pausedUntil = DateTime.UtcNow + duration;
-        _pause.Text = L.T("Resume reminders");
+        RefreshShared();
         UpdateStatus();
     }
 
     void Resume()
     {
         _pausedUntil = null;
-        _pause.Text = L.T("Pause for 1 hour");
+        RefreshShared();
         _breaks.ResetSitTimer();
         UpdateStatus();
     }
@@ -167,8 +207,9 @@ public sealed class TrayApp : ApplicationContext
         foreach (var f in _statusOrder)
             if (f.Status(m) is { Length: > 0 } s) parts.Add(s);
         _status.Text = string.Join("  ·  ", parts);
-        var tip = $"Haraka — {line}";
-        _tray.Text = tip.Length > 120 ? tip[..120] : tip;
+        Tip(_tray, $"Haraka — {line}");
+        Tip(_waterTray, $"Haraka — {WaterLine}");
+        Tip(_prayerTray, $"Haraka — {PrayerLine}");
     }
 
     /// <summary>Share your setup with a friend: preferences only (never your location, calendar link, levels or history).</summary>
@@ -289,10 +330,14 @@ public sealed class TrayApp : ApplicationContext
                 if (item is ToolStripDropDownItem d2 && d2.DropDownItems.Count > 0) Walk(d2.DropDownItems, indent + "    ");
             }
         }
-        // The top-level menu's own Opening handler (status line, Start with Windows) first.
-        typeof(ToolStripDropDown).GetMethod("OnOpening", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(_tray.ContextMenuStrip!, new object[] { new System.ComponentModel.CancelEventArgs() });
-        Walk(_tray.ContextMenuStrip!.Items, "");
+        // Each tray menu: its own Opening handler (status lines, check marks) first, then every item.
+        var opening = typeof(ToolStripDropDown).GetMethod("OnOpening", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        foreach (var (name, icon) in new[] { ("Workouts", _tray), ("Water", _waterTray), ("Prayer and azkar", _prayerTray) })
+        {
+            lines.Add($"=== {name} tray · {icon.Text}");
+            opening.Invoke(icon.ContextMenuStrip!, new object[] { new System.ComponentModel.CancelEventArgs() });
+            Walk(icon.ContextMenuStrip!.Items, "");
+        }
         foreach (var f in _tickOrder) f.Close();
         return lines;
     }
@@ -302,9 +347,8 @@ public sealed class TrayApp : ApplicationContext
         _tick.Stop();
         foreach (var f in _tickOrder) f.Close();
         History.Save(force: true);
-        _tray.Visible = false;
-        _tray.Dispose();
-        _icon.Dispose();
+        foreach (var t in new[] { _tray, _waterTray, _prayerTray }) { t.Visible = false; t.Dispose(); }
+        foreach (var i in _icons) i.Dispose();
         base.ExitThreadCore();
     }
 }

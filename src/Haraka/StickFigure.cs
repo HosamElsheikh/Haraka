@@ -142,9 +142,61 @@ public static class AppIcon
         return bmp;
     }
 
-    public static Icon Create(int size = 32)
+    /// <summary>Which tray icon: the app's own (workouts), water, or prayer.</summary>
+    public enum Kind { Workouts, Water, Prayer }
+
+    static readonly Color Aqua = Color.FromArgb(94, 204, 245), Deep = Color.FromArgb(9, 37, 64), Gold = Color.FromArgb(233, 192, 96);
+
+    /// <summary>
+    /// The tray icons, in the logo's style (a disc with one shape): workouts = the logo; water = an aqua disc with a
+    /// deep-blue drop; prayer = a night disc with a gold crescent and star.
+    /// </summary>
+    public static Bitmap Render(int size, Kind kind)
     {
-        using var bmp = Render(size);
+        if (kind == Kind.Workouts) return Render(size);
+        var bmp = new Bitmap(size, size);
+        float u = size / 64f;
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.Clear(Color.Transparent);
+        RectangleF Circle(float cx, float cy, float r) => new((cx - r) * u, (cy - r) * u, 2 * r * u, 2 * r * u);
+        if (kind == Kind.Water)
+        {
+            using (var bg = new SolidBrush(Aqua)) g.FillEllipse(bg, Circle(32, 32, 30));
+            using var drop = new GraphicsPath();
+            drop.AddArc(Circle(32, 39, 14), -30, 240);          // the round bottom
+            drop.AddLine(19.9f * u, 32f * u, 32f * u, 9f * u);   // up to the tip…
+            drop.CloseFigure();                                  // …and back down the other side
+            using (var b = new SolidBrush(Deep)) g.FillPath(b, drop);
+            if (size >= 24)
+                using (var shine = new SolidBrush(Color.FromArgb(150, Aqua))) g.FillEllipse(shine, Circle(26.5f, 40, 3.5f));
+        }
+        else
+        {
+            using (var bg = new SolidBrush(Night)) g.FillEllipse(bg, Circle(32, 32, 30));
+            using var outer = new GraphicsPath();
+            using var inner = new GraphicsPath();
+            outer.AddEllipse(Circle(29, 33, 21));
+            inner.AddEllipse(Circle(37, 28, 18));
+            using var crescent = new Region(outer);
+            crescent.Exclude(inner);
+            using var gold = new SolidBrush(Gold);
+            g.FillRegion(gold, crescent);
+            // A small four-point star in the crescent's opening.
+            float cx = 44 * u, cy = 34 * u, r = (size >= 24 ? 6.5f : 8f) * u, k = r * 0.32f;
+            g.FillPolygon(gold, new[]
+            {
+                new PointF(cx, cy - r), new PointF(cx + k, cy - k), new PointF(cx + r, cy), new PointF(cx + k, cy + k),
+                new PointF(cx, cy + r), new PointF(cx - k, cy + k), new PointF(cx - r, cy), new PointF(cx - k, cy - k),
+            });
+        }
+        return bmp;
+    }
+
+    public static Icon Create(int size = 32, Kind kind = Kind.Workouts)
+    {
+        using var bmp = Render(size, kind);
         return Icon.FromHandle(bmp.GetHicon());
     }
 

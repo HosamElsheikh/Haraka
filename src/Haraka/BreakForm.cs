@@ -85,6 +85,10 @@ public sealed class BreakForm : Form
         _snooze = MakeButton(L.F("Snooze {0} min", settings.Breaks.SnoozeMinutes), primary: false);
         _skip = MakeButton(L.T("Skip break"), primary: false);
         _done = MakeButton(L.T("Back to work"), primary: true);
+        Tones.Apply(_next, Tone.Primary, Accent, Bg);
+        Tones.Apply(_snooze, Tone.Touch, Accent, Bg);
+        Tones.Apply(_skip, Tone.Danger, Accent, Bg);
+        Tones.Apply(_done, Tone.Primary, Accent, Bg);
         _snooze.Enabled = canSnooze;
         _done.Visible = false;
 
@@ -111,7 +115,8 @@ public sealed class BreakForm : Form
         Directory.CreateDirectory(dir);
         var s = new Settings { State = { NextExerciseIndex = 1 } };
         using var f = new BreakForm(s, canSnooze: true, kind);
-        _ = f.Handle;   // create the window (never shown) so controls can render
+        f.Opacity = 0;  // shown, but fully see-through: the buttons render too, and nothing appears on screen
+        f.Show();
         void Shot(string name)
         {
             using var bmp = new Bitmap(f.Width, f.Height);
@@ -438,10 +443,8 @@ public sealed class BreakForm : Form
     void LayoutButtons()
     {
         int pad = S(32), gap = S(12), y = S(528), h = S(44);
-        int bw = (ClientSize.Width - 2 * pad - 2 * gap) / 3;
-        _next.SetBounds(pad, y, bw, h);
-        _snooze.SetBounds(pad + bw + gap, y, bw, h);
-        _skip.SetBounds(pad + 2 * (bw + gap), y, bw, h);
+        // Skip (red) · Snooze · Next (the way forward) at the end of the row: right in English, left in Arabic.
+        Tones.Row(pad, ClientSize.Width - pad, y, h, gap, _skip, _snooze, _next);
         _done.SetBounds(pad, y, ClientSize.Width - 2 * pad, h);
     }
 

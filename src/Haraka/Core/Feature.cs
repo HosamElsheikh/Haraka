@@ -71,11 +71,33 @@ public sealed class MenuBuilder
     public ToolStripMenuItem Submenu(string key, string title, int order)
     {
         if (_submenus.TryGetValue(key, out var m)) return m;
-        m = new ToolStripMenuItem(title);
+        m = new SubmenuItem(title);
         _submenus[key] = m;
         Add(order, m);
         return m;
     }
 
     public IEnumerable<ToolStripItem> Build() => _items.OrderBy(i => i.Order).ThenBy(i => i.Seq).Select(i => i.Item);
+
+    /// <summary>
+    /// For a tray icon of its own: the items of submenu `key` straight in the menu (no extra level), then the rest.
+    /// `opening` does what opening that submenu used to do (refreshing its status lines and check marks); call it
+    /// when the tray menu opens.
+    /// </summary>
+    public List<ToolStripItem> BuildFlat(string key, out Action opening)
+    {
+        var sub = (SubmenuItem)_submenus[key];
+        opening = sub.RaiseOpening;
+        var items = sub.DropDownItems.Cast<ToolStripItem>().ToList();
+        foreach (var rest in Build())
+            if (!ReferenceEquals(rest, sub)) items.Add(rest);
+        return items;
+    }
+
+    sealed class SubmenuItem : ToolStripMenuItem
+    {
+        public SubmenuItem(string title) : base(title) { }
+        /// <summary>WinForms raises DropDownOpening from OnDropDownShow.</summary>
+        public void RaiseOpening() => OnDropDownShow(EventArgs.Empty);
+    }
 }

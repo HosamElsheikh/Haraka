@@ -42,6 +42,11 @@ public sealed class InfoToast : Form
     readonly Palette _p;
     readonly string _title, _body, _note;
     readonly string[] _labels;
+    readonly Tone[] _tones;
+
+    /// <summary>Answers that turn down what the card suggests: shown in red.</summary>
+    static bool NotRecommended(string label) =>
+        label == L.T("Skip") || label == L.T("Not today") || label == L.T("Working late");
     readonly RectangleF[] _buttons;
     readonly ArtDrawer? _art;
     readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -81,9 +86,12 @@ public sealed class InfoToast : Form
         _fSmall = new Font("Segoe UI", 11.5f * _k, GraphicsUnit.Pixel);
         _fButton = new Font("Segoe UI Semibold", 12.5f * _k, GraphicsUnit.Pixel);
 
+        // The first label is the recommended answer: it goes at the end of the row (right in English, left in Arabic).
         _buttons = new RectangleF[buttons.Length];
+        _tones = buttons.Select((label, i) => i == 0 ? Tone.Primary : NotRecommended(label) ? Tone.Danger : Tone.Touch).ToArray();
+        var order = L.Rtl ? Enumerable.Range(0, buttons.Length) : Enumerable.Range(1, buttons.Length - 1).Append(0);
         float x = S(132), y = S(height - 40), h = S(30);
-        for (int i = 0; i < buttons.Length; i++)
+        foreach (int i in order)
         {
             float w = Math.Max(S(96), TextRenderer.MeasureText(buttons[i], _fButton).Width + S(30));
             _buttons[i] = new RectangleF(x, y, w, h);
@@ -186,21 +194,16 @@ public sealed class InfoToast : Form
 
         for (int i = 0; i < _buttons.Length; i++)
         {
-            bool primary = i == 0, hover = i == _hover;
+            bool hover = i == _hover;
             using var path = Rounded(_buttons[i], _buttons[i].Height / 2);
-            if (primary)
+            var (fill, text) = _tones[i] switch
             {
-                using var b = new SolidBrush(hover ? ControlPaint.Light(_p.Accent, 0.3f) : _p.Accent);
-                g.FillPath(b, path);
-            }
-            else
-            {
-                using var b = new SolidBrush(Color.FromArgb(hover ? 60 : 30, _p.Title));
-                g.FillPath(b, path);
-                using var pen = new Pen(Color.FromArgb(120, _p.Title));
-                g.DrawPath(pen, path);
-            }
-            TextRenderer.DrawText(g, _labels[i], _fButton, Rectangle.Round(_buttons[i]), primary ? _p.Bottom : _p.Title,
+                Tone.Primary => (hover ? ControlPaint.Light(_p.Accent, 0.3f) : _p.Accent, _p.Bottom),
+                Tone.Danger => (hover ? Tones.DangerHover : Tones.DangerBack, Tones.DangerText),
+                _ => (hover ? Tones.TouchHover : Tones.TouchBack, Tones.TouchText),
+            };
+            using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+            TextRenderer.DrawText(g, _labels[i], _fButton, Rectangle.Round(_buttons[i]), text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
 
