@@ -39,6 +39,17 @@ public sealed class CrashTests : IDisposable
     }
 
     [Fact]
+    public void Starts_and_stops_are_noted_one_line_each()
+    {
+        var t = new DateTime(2030, 1, 5, 8, 48, 40);
+        Crash.Note("started: C:\\Haraka.exe", _log, t);
+        Crash.Note("Windows is signing out", _log, t.AddHours(4));
+        Assert.Equal(new[] { "2030-01-05 08:48:40  started: C:\\Haraka.exe", "2030-01-05 12:48:40  Windows is signing out" }, File.ReadAllLines(_log));
+        for (int i = 0; i < 3000; i++) Crash.Note("exited from the tray menu", _log, t.AddMinutes(i));
+        Assert.InRange(new FileInfo(_log).Length, 1, 64 * 1024);   // kept small
+    }
+
+    [Fact]
     public void The_log_stays_small()
     {
         var t = new DateTime(2030, 1, 5, 21, 0, 0);

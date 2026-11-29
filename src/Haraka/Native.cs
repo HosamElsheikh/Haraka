@@ -7,22 +7,37 @@ namespace Haraka;
 public static class AutoStart
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    // Task Manager's Startup apps on/off switches live here, one value per Run entry (first byte: 2 = on, 3 = off).
+    const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     const string ValueName = "Haraka";
 
+    /// <summary>Registered, and not switched off in Task Manager → Startup apps.</summary>
     public static bool IsEnabled
     {
         get
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(ValueName) is string;
+            if (key?.GetValue(ValueName) is not string) return false;
+            using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKey);
+            return approved?.GetValue(ValueName) is not byte[] { Length: > 0 } flag || (flag[0] & 1) == 0;
         }
     }
 
     public static void Set(bool enable)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (enable) key.SetValue(ValueName, $"\"{Environment.ProcessPath}\"");
-        else key.DeleteValue(ValueName, throwOnMissingValue: false);
+        using var approved = Registry.CurrentUser.CreateSubKey(ApprovedKey);
+        if (enable)
+        {
+            key.SetValue(ValueName, $"\"{Environment.ProcessPath}\"");
+            // Turned on from the menu: also on in Task Manager (it may have been switched off there).
+            approved.SetValue(ValueName, new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, RegistryValueKind.Binary);
+        }
+        else
+        {
+            key.DeleteValue(ValueName, throwOnMissingValue: false);
+            approved.DeleteValue(ValueName, throwOnMissingValue: false);
+        }
     }
 
     /// <summary>
@@ -34,9 +49,12 @@ public static class AutoStart
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-            if (key?.GetValue("StandUp") is not string) return;
-            key.DeleteValue("StandUp", throwOnMissingValue: false);
-            Set(true);
+            bool hadOld = key?.GetValue("StandUp") is string;
+            key?.DeleteValue("StandUp", throwOnMissingValue: false);
+            // Task Manager keeps listing "StandUp" while its on/off record is left behind: remove that too.
+            using (var approved = Registry.CurrentUser.OpenSubKey(ApprovedKey, writable: true))
+                approved?.DeleteValue("StandUp", throwOnMissingValue: false);
+            if (hadOld) Set(true);
         }
         catch { /* registry not writable: the menu's "Start with Windows" still works */ }
     }

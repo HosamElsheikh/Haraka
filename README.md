@@ -313,5 +313,8 @@ your athan recording, `--smoke <file>` starts the tray app briefly (never saving
 `--crash-test` starts Haraka and crashes it on purpose after 5 seconds, to check the crash log and the restart.
 
 **If Haraka crashes** it writes what happened to `%APPDATA%\Haraka\crash.log`, starts itself again and says so in a
-notification. After three crashes within ten minutes it stops restarting, so it can't loop.
+notification. After three crashes within ten minutes it stops restarting, so it can't loop. `%APPDATA%\Haraka\haraka.log`
+has one line each time Haraka starts or stops, and why (Exit, a restart, Windows signing out or shutting down), for
+when the tray icons are missing. "Start with Windows" is also what Task Manager → Startup apps shows as **Haraka**;
+switching it off there shows as off in the menu, and turning it on in the menu turns it on there too.
 Put `--lang ar` (or `--lang en`) first to run any of them in that language, e.g. `--lang ar --toast-preview out`.

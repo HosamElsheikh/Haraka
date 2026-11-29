@@ -29,6 +29,7 @@ public sealed class TrayApp : ApplicationContext
     readonly IFeature[] _statusOrder;   // "… breaks today · water … · iftar … · Dhuhr …"
 
     DateTime? _pausedUntil;
+    string? _exitReason;   // for haraka.log
     Moment? _last;
 
     public TrayApp()
@@ -101,6 +102,8 @@ public sealed class TrayApp : ApplicationContext
         UpdateStatus();
         _tick.Tick += (_, _) => Tick();
         _tick.Start();
+        Microsoft.Win32.SystemEvents.SessionEnding += (_, e) =>
+            Crash.Note(e.Reason == Microsoft.Win32.SessionEndReasons.Logoff ? "Windows is signing out" : "Windows is shutting down or restarting");
 
         if (Program.Restarted)
             Notify(L.T("Haraka restarted after a problem"), L.F("What happened is in {0}", Crash.LogPath));
@@ -127,7 +130,7 @@ public sealed class TrayApp : ApplicationContext
         app.DropDownItems.AddRange(new ToolStripItem[] { SoundMenu(), ShareMenu(), LanguageMenu(), autoStart });
         menu.Add(MenuBuilder.App, app);
         menu.Separator(MenuBuilder.Exit);
-        menu.Add(MenuBuilder.Exit, new ToolStripMenuItem(L.T("Exit"), null, (_, _) => ExitThread()));
+        menu.Add(MenuBuilder.Exit, new ToolStripMenuItem(L.T("Exit"), null, (_, _) => { _exitReason = "exited from the tray menu"; ExitThread(); }));
     }
 
     void RefreshShared()
@@ -272,6 +275,7 @@ public sealed class TrayApp : ApplicationContext
     {
         if (Settings.DisableSaving || Environment.ProcessPath is not string exe) return;
         System.Diagnostics.Process.Start(exe, $"--after {Environment.ProcessId}");
+        _exitReason = "restarting (language change)";
         ExitThread();
     }
 
@@ -344,6 +348,7 @@ public sealed class TrayApp : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        Crash.Note(_exitReason ?? "exited");
         _tick.Stop();
         foreach (var f in _tickOrder) f.Close();
         History.Save(force: true);

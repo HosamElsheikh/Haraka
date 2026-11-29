@@ -145,7 +145,8 @@ internal static class Program
         Restarted = args.Contains("--restarted");
 
         using var mutex = new Mutex(true, @"Local\Haraka-Reminder-SingleInstance", out bool isNew);
-        if (!isNew) return;
+        if (!isNew) { Crash.Note($"not started: already running ({Environment.ProcessPath})"); return; }
+        Crash.Note($"started{(Restarted ? " after a crash" : args.Contains("--after") ? " (restart)" : "")}: {Environment.ProcessPath}");
 
         Crash.Install();
         ApplicationConfiguration.Initialize();

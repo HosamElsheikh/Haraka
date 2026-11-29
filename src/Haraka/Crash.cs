@@ -16,6 +16,30 @@ public static class Crash
     const int MaxBytes = 256 * 1024;
     static int _handling;
 
+    public static string LifePath => Path.Combine(Settings.Folder, "haraka.log");
+
+    /// <summary>
+    /// One line in %APPDATA%\Haraka\haraka.log: when Haraka started and why it stopped (Exit, a restart, Windows
+    /// signing out), so a missing tray icon can be explained. Kept small; never written by previews or tests.
+    /// </summary>
+    public static void Note(string what) => Note(what, LifePath, DateTime.Now);
+
+    internal static void Note(string what, string path, DateTime now)
+    {
+        if (Settings.DisableSaving && path == LifePath) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.AppendAllText(path, $"{now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}  {what}{Environment.NewLine}");
+            if (new FileInfo(path).Length > 64 * 1024)
+            {
+                var lines = File.ReadAllLines(path);
+                File.WriteAllLines(path, lines[(lines.Length / 2)..]);
+            }
+        }
+        catch { /* a log must never stop the app */ }
+    }
+
     /// <summary>Hooks the error handlers. Call once, before the tray app starts.</summary>
     public static void Install()
     {
@@ -32,6 +56,7 @@ public static class Crash
         var now = DateTime.Now;
         bool restart = ShouldRestart(LogPath, now);
         Log(ex, LogPath, now, restart);
+        Note(restart ? "crashed: restarting (details in crash.log)" : "crashed again: not restarting (details in crash.log)");
         if (restart && Environment.ProcessPath is string exe)
             try { Process.Start(exe, $"--after {Environment.ProcessId} --restarted"); } catch { /* nothing more we can do */ }
         Environment.Exit(1);
