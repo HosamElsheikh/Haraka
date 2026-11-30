@@ -66,7 +66,6 @@ public sealed class TrayApp : ApplicationContext
         _breaks.Ended += o =>
         {
             if (o.Kind == BreakKind.Finisher && o.Result == BreakResult.Completed) _water.AfterWorkout();
-            if (o.Result == BreakResult.Completed) _azkar.OnBreakCompleted();   // the morning azkar follow the first exercise
         };
         _breaks.Changed += UpdateStatus;
         _water.Changed += UpdateStatus;

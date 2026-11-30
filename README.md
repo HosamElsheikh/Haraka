@@ -157,9 +157,8 @@ Tray menu → **After games** turns it off, changes the minimum length or starts
 The exercise breaks are the core. Around them, tray menu → **Daily routine** covers the rest of a working-from-home day
 (each one can be switched off):
 
-- **Workdays.** No break, water or routine reminders on your days off (prayer and azkar continue every day). Automatic
+- **Workdays.** No break or routine reminders on your days off (water, prayer and azkar continue every day). Automatic
   from your country (Egypt and the Gulf: Sunday to Thursday; elsewhere Monday to Friday), or tick the days yourself.
-  On a day off the morning azkar are offered once you're at the PC, since there's no first exercise.
 - **Lunch** (default 1:00 PM): "step away from the screen for 20 minutes". "Going now" pauses breaks for 30 minutes.
   About 20 minutes later, once you're back at the PC, comes **a walk after lunch**: 10–15 minutes of walking blunts the
   blood-sugar rise after eating, with a weather tip (too hot, cold, or nice out).
@@ -213,10 +212,12 @@ The **prayer and azkar** tray icon (the crescent).
   (Quran verses in Uthmani script with verse numbers, counts, virtue notes), in the site's font for both Quran and duas:
   **KFGQPC HAFS Uthmanic Script v3.0** (King Fahd Glorious Quran Printing Complex), built into the exe. The self-test checks
   the text against checksums taken from the site. Click the text (or press Space) each time you say a dhikr: a ring counts
-  down, a chime plays at zero and the next one comes up; right-click starts a count over. A small card offers them: the **morning azkar after
-  your first completed exercise of the day**, and the **evening azkar from 4:00 PM** (change it in the menu). If an exercise
-  break is about to start (the 4 PM end-of-day workout), the evening azkar come right after it instead of interrupting it,
-  and a break waits while the reader is open. "Read now" opens a reader, one dhikr at a time; "Later" asks again in 20
+  down, a chime plays at zero and the next one comes up; right-click starts a count over. A small card offers them, every day: the **morning azkar
+  after Fajr** (from 20 minutes after it, time to pray, until Dhuhr) and the **evening azkar after Asr** (from 20
+  minutes after it, until the end of the day), the first time you're at the PC in that window. The menu shows today's
+  times. Until your location (and so the prayer times) is known, the morning set is offered before 4 PM and the evening
+  set after it. If an exercise break is about to start, the card comes right after it instead of interrupting it; during
+  a game it waits for the game to end; and a break waits while the reader is open. "Read now" opens a reader, one dhikr at a time; "Later" asks again in 20
   minutes; ignored three times means not again that day.
 
 ## Equipment plan

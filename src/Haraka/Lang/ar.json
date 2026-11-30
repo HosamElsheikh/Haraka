@@ -19,7 +19,6 @@
   "Later": "لاحقًا",
   "Prayer times and azkar": "مواقيت الصلاة والأذكار",
   "Morning and evening azkar": "أذكار الصباح والمساء",
-  "Evening azkar from": "أذكار المساء من الساعة",
   "Read the morning azkar now": "اقرأ أذكار الصباح الآن",
   "Read the evening azkar now": "اقرأ أذكار المساء الآن",
   "Teams meeting detected: athan is quiet and short, azkar wait": "أنت في اجتماع Teams: الأذان خافت وقصير، والأذكار تنتظر",
@@ -527,5 +526,8 @@
   "Remind me from": "ذكّرني من الساعة",
   "Until": "حتى الساعة",
   "Today: {0} of {1} ml": "اليوم: {0} من {1} مل",
-  "Haraka": "حركة"
+  "Haraka": "حركة",
+  "Morning: after Fajr ({0}) until Dhuhr ({1})": "الصباح: بعد الفجر ({0}) حتى الظهر ({1})",
+  "Evening: after Asr ({0})": "المساء: بعد العصر ({0})",
+  "Morning: after Fajr · Evening: after Asr": "الصباح: بعد الفجر · المساء: بعد العصر"
 }

@@ -412,7 +412,7 @@ public sealed class AzkarCoach : IFeature, IPausable
     }
 
     static string Today => DateTime.Now.ToString("yyyy-MM-dd");
-    static int NowMinutes => DateTime.Now.Hour * 60 + DateTime.Now.Minute;
+    PrayerDay? _prayers;   // today's prayer times, from the last tick (for the menu)
 
     void RollDay()
     {
@@ -422,54 +422,49 @@ public sealed class AzkarCoach : IFeature, IPausable
         _morningIgnored = _eveningIgnored = 0;
     }
 
+    /// <summary>Time to pray before the azkar are offered.</summary>
+    static readonly TimeSpan AfterPrayer = TimeSpan.FromMinutes(20);
+
     /// <summary>
-    /// Called when an exercise break has been completed: the morning azkar follow the first exercise of the day, and
-    /// after the evening time the evening azkar follow the exercise (rather than interrupting it).
+    /// When each set is offered. Morning: from Fajr (plus time to pray) until Dhuhr. Evening: from Asr (plus time to
+    /// pray) until the end of the day. Without prayer times yet (no location): before / after the evening fallback time.
     /// </summary>
-    public void OnBreakCompleted()
+    internal static (DateTime From, DateTime Until) Window(bool morning, PrayerDay? p, DateTime now, int eveningFallbackMinutes)
     {
-        RollDay();
-        if (!_s.Azkar.Enabled) return;
-        var soon = DateTime.Now.AddSeconds(4);   // let the break window finish closing first
-        // (Ignored three times today = you don't want it today: no more offers.)
-        if (NowMinutes >= _s.Azkar.EveningMinutes)
-        {
-            if (_s.State.AzkarEveningDate != Today && _eveningIgnored < 3 && (!_eveningDue || _eveningAt > soon)) { _eveningDue = true; _eveningAt = soon; }
-        }
-        else if (_s.State.AzkarMorningDate != Today && _morningIgnored < 3 && (!_morningDue || _morningAt > soon)) { _morningDue = true; _morningAt = soon; }
+        var day = now.Date;
+        if (p is not null)
+            return morning ? (p.Fajr + AfterPrayer, p.Dhuhr) : (p.Asr + AfterPrayer, day.AddDays(1));
+        var split = day.AddMinutes(eveningFallbackMinutes);
+        return morning ? (day, split) : (split, day.AddDays(1));
     }
 
-    /// <summary>Days off have no exercise breaks: the morning azkar are offered once you're at the PC (before the evening ones).</summary>
-    public void OfferMorningOnDayOff()
-    {
-        RollDay();
-        if (_s.Azkar.Enabled && !_morningDue && _morningIgnored < 3 && _s.State.AzkarMorningDate != Today && NowMinutes < _s.Azkar.EveningMinutes)
-        {
-            _morningDue = true;
-            _morningAt = DateTime.Now;
-        }
-    }
+    /// <summary>A card is on screen offering the azkar (tests).</summary>
+    internal bool Offering => _toast is not null;
+    internal void CloseOffer() => _toast?.Close();
 
     /// <summary>
-    /// Called every second. The card is Important: it waits during an exercise window, a meeting, a pause, and the
-    /// minute before a break (it comes after it instead).
+    /// Called every second. Each set becomes due once its window opens (morning after Fajr, evening after Asr; every
+    /// day, workday or not) and is offered the first time you're at the PC. The card is Important: it waits during an
+    /// exercise window, a game, a meeting, a pause, and the minute before a break (it comes after it instead).
     /// </summary>
     public void Tick(Moment m)
     {
         RollDay();
-        // No exercise breaks on a day off, so the morning azkar come once you're at the PC instead.
-        if (!m.Workday && !m.Paused && !m.BreakOpen && m.Idle < TimeSpan.FromSeconds(60)) OfferMorningOnDayOff();
-        if (!_s.Azkar.Enabled || _toast is not null || _reader is not null || !_attention.May(Priority.Important, m)) return;
-        if (m.Idle > TimeSpan.FromMinutes(2)) return;   // you're away; offered again when you're back
+        _prayers = m.Prayers;
+        if (!_s.Azkar.Enabled || _toast is not null || _reader is not null) return;
+        var now = m.Now;
+        var morning = Window(true, m.Prayers, now, _s.Azkar.EveningMinutes);
+        var evening = Window(false, m.Prayers, now, _s.Azkar.EveningMinutes);
+        // (Ignored three times today = you don't want it today: no more offers.)
+        if (!_morningDue && _morningIgnored < 3 && _s.State.AzkarMorningDate != Today && now >= morning.From && now < morning.Until)
+        { _morningDue = true; _morningAt = now; }
+        if (!_eveningDue && _eveningIgnored < 3 && _s.State.AzkarEveningDate != Today && now >= evening.From && now < evening.Until)
+        { _eveningDue = true; _eveningAt = now; }
 
-        var now = DateTime.Now;
-        if (!_eveningDue && _eveningIgnored < 3 && _s.State.AzkarEveningDate != Today && NowMinutes >= _s.Azkar.EveningMinutes)
-        {
-            _eveningDue = true;
-            _eveningAt = now;
-        }
-        if (_eveningDue && now >= _eveningAt) { Offer(morning: false); return; }
-        if (_morningDue && now >= _morningAt && NowMinutes < _s.Azkar.EveningMinutes) Offer(morning: true);
+        if (!_attention.May(Priority.Important, m)) return;
+        if (m.Idle > TimeSpan.FromMinutes(2)) return;   // you're away; offered again when you're back
+        if (_eveningDue && now >= _eveningAt && now >= evening.From) { Offer(morning: false); return; }
+        if (_morningDue && now >= _morningAt && now < morning.Until) Offer(morning: true);
     }
 
     public void ShowNow(bool morning) => OpenReader(morning, manual: true);
@@ -543,12 +538,12 @@ public sealed class AzkarCoach : IFeature, IPausable
     {
         var root = menu.Submenu("prayer", L.T("Prayer times and azkar"), MenuBuilder.Prayer);
         var azkarOn = new ToolStripMenuItem(L.T("Morning and evening azkar"), null, (_, _) => { _s.Azkar.Enabled = !_s.Azkar.Enabled; _s.Save(); });
-        var evening = MenuHelpers.Choice(L.T("Evening azkar from"), new[] { 15 * 60, 15 * 60 + 30, 16 * 60, 16 * 60 + 30, 17 * 60 },
-            MenuHelpers.Clock, () => _s.Azkar.EveningMinutes, v => { _s.Azkar.EveningMinutes = v; _s.State.AzkarEveningDate = ""; _s.Save(); });
+        var morningWhen = MenuHelpers.Info();
+        var eveningWhen = MenuHelpers.Info();
         var meeting = MenuHelpers.Info();
         root.DropDownItems.AddRange(new ToolStripItem[]
         {
-            azkarOn, evening,
+            azkarOn, morningWhen, eveningWhen,
             new ToolStripMenuItem(L.T("Read the morning azkar now"), null, (_, _) => ShowNow(morning: true)),
             new ToolStripMenuItem(L.T("Read the evening azkar now"), null, (_, _) => ShowNow(morning: false)),
             new ToolStripSeparator(), meeting,
@@ -556,6 +551,16 @@ public sealed class AzkarCoach : IFeature, IPausable
         root.DropDownOpening += (_, _) =>
         {
             azkarOn.Checked = _s.Azkar.Enabled;
+            if (_prayers is PrayerDay p)
+            {
+                morningWhen.Text = L.F("Morning: after Fajr ({0}) until Dhuhr ({1})", p.Fajr.ToString("t"), p.Dhuhr.ToString("t"));
+                eveningWhen.Text = L.F("Evening: after Asr ({0})", p.Asr.ToString("t"));
+            }
+            else
+            {
+                morningWhen.Text = L.T("Morning: after Fajr · Evening: after Asr");
+                eveningWhen.Text = L.T("Waiting for your location…");
+            }
             meeting.Text = Meetings.InMeeting ? L.T("Teams meeting detected: athan is quiet and short, azkar wait") : L.T("No Teams meeting detected");
         };
     }
