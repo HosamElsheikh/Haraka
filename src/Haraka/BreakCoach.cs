@@ -23,6 +23,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     int _snoozes;
     BreakForm? _break;
     InfoToast? _mini;   // "stand up for a minute": shown instead of the exercise window during a meeting
+    InfoToast? _headsUp;   // "break in 1 minute": a corner card with a countdown
 
     public event Action<BreakOutcome>? Ended;
     /// <summary>You stood up (stand-up card, a walk, standing on a call).</summary>
@@ -121,7 +122,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         if (!_warned && _remaining > TimeSpan.Zero && _remaining <= TimeSpan.FromMinutes(1) && !m.Meeting)
         {
             _warned = true;
-            _notify(L.T("Break in 1 minute"), L.T("Finish your thought, then stand up."));
+            ShowHeadsUp((float)_remaining.TotalSeconds);
         }
 
         if (_remaining <= TimeSpan.Zero && m.AtDesk) Due(null, m);
@@ -138,6 +139,21 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         if (_prayerWithin(TimeSpan.FromMinutes(10))) return;   // you'll be up for the prayer anyway
         if (m.Meeting) ShowMiniStandUp(m);
         else if (!m.MeetingJustEnded) Start(kind);
+    }
+
+    /// <summary>The minute before a break: a corner card counting down, with "Start now" to begin straight away.</summary>
+    void ShowHeadsUp(float seconds)
+    {
+        if (_headsUp is not null) return;
+        _headsUp = _attention.Track(new InfoToast(InfoToast.Mint, L.T("Break in 1 minute"), L.T("Finish your thought, then stand up."),
+            "", new[] { L.T("Start now"), L.T("OK") }, InfoToast.Countdown(seconds), autoCloseSeconds: (int)Math.Ceiling(seconds)), Priority.Nudge);
+        _headsUp.FormClosed += (_, _) =>
+        {
+            int answer = _headsUp!.Answer;
+            _headsUp = null;
+            if (answer == 0 && !_attention.ExclusiveOpen) Start(null);
+        };
+        _headsUp.Show();
     }
 
     void ShowMiniStandUp(Moment m)
@@ -187,6 +203,8 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     {
         if (_ramadanNow) return BreakKind.Day;
         int now = DateTime.Now.Hour * 60 + DateTime.Now.Minute, end = _s.Workday.EndMinutes;
+        // The first break of the morning gets the heart rate up, to shake off the sleep.
+        if (BreaksToday == 0 && DateTime.Now.Hour < 12) return BreakKind.WakeUp;
         return now >= end - 90 && now < end + 60 ? BreakKind.Strength : BreakKind.Day;
     }
 

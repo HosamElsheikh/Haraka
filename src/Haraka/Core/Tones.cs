@@ -32,6 +32,58 @@ public static class Tones
         b.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(back, 0.05f);
     }
 
+    /// <summary>The drawn mark next to a button's label.</summary>
+    public enum Mark { None, Back, Next, Check }
+
+    /// <summary>
+    /// Gives a flat button a label with a drawn mark: a rounded chevron before "Back", after "Next", or a tick after "Done".
+    /// The chevrons follow the reading direction (they point the other way in Arabic). Call again to change the label.
+    /// </summary>
+    public static void Label(Button b, string label, Mark mark)
+    {
+        b.AccessibleName = label;
+        b.Text = "";
+        if (b.Tag is not Mark) b.Paint += PaintLabel;
+        b.Tag = mark;
+        b.Invalidate();
+    }
+
+    static void PaintLabel(object? sender, PaintEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not Mark mark) return;
+        var g = e.Graphics;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        string label = b.AccessibleName ?? "";
+        var color = b.Enabled ? b.ForeColor : Color.FromArgb(110, b.ForeColor);
+        float k = b.DeviceDpi / 96f, size = 8.5f * k, gap = mark == Mark.None ? 0 : 10f * k;
+        int tw = TextRenderer.MeasureText(g, label, b.Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+        float total = tw + gap + (mark == Mark.None ? 0 : size);
+        float x0 = (b.Width - total) / 2, cy = b.Height / 2f;
+
+        // Reading order: the mark goes before the label for Back, after it otherwise (mirrored in Arabic).
+        bool markFirst = (mark == Mark.Back) != L.Rtl;
+        float textX = markFirst ? x0 + size + gap : x0;
+        float markX = markFirst ? x0 : x0 + tw + gap;
+        TextRenderer.DrawText(g, label, b.Font, new Rectangle((int)textX, 0, tw + 2, b.Height), color,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        if (mark == Mark.None) return;
+
+        using var pen = new Pen(color, MathF.Max(2f, 2.5f * k))
+        {
+            StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round,
+            LineJoin = System.Drawing.Drawing2D.LineJoin.Round,
+        };
+        float h = size * 0.95f;
+        if (mark == Mark.Check)
+        {
+            g.DrawLines(pen, new[] { new PointF(markX, cy), new PointF(markX + size * 0.38f, cy + h * 0.45f), new PointF(markX + size * 1.05f, cy - h * 0.55f) });
+            return;
+        }
+        bool pointsRight = (mark == Mark.Next) != L.Rtl;
+        float tip = pointsRight ? markX + size * 0.8f : markX + size * 0.2f, tail = pointsRight ? markX + size * 0.2f : markX + size * 0.8f;
+        g.DrawLines(pen, new[] { new PointF(tail, cy - h * 0.6f), new PointF(tip, cy), new PointF(tail, cy + h * 0.6f) });
+    }
+
     /// <summary>
     /// The small dialogs (your city, the calendar link) in the app's dark look: Cancel in red, then Save in mint at the
     /// end of the row (bottom right in English, bottom left in Arabic).

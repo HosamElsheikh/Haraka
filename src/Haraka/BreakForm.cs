@@ -81,7 +81,8 @@ public sealed class BreakForm : Form
         _fBody = new Font("Segoe UI", 15 * _k, GraphicsUnit.Pixel);
         _fButton = new Font("Segoe UI Semibold", 14 * _k, GraphicsUnit.Pixel);
 
-        _next = MakeButton(L.T("Next  ›"), primary: false);
+        _next = MakeButton("", primary: false);
+        Tones.Label(_next, L.T("Next"), Tones.Mark.Next);
         _snooze = MakeButton(L.F("Snooze {0} min", settings.Breaks.SnoozeMinutes), primary: false);
         _skip = MakeButton(L.T("Skip break"), primary: false);
         _done = MakeButton(L.T("Back to work"), primary: true);
@@ -317,6 +318,7 @@ public sealed class BreakForm : Form
         BreakKind.Finisher => L.T("END-OF-DAY WORKOUT"),
         BreakKind.Strength => L.T("STRENGTH BREAK"),
         BreakKind.Game => L.T("AFTER-GAME BREAK"),
+        BreakKind.WakeUp => L.T("WAKE-UP BREAK"),
         _ => L.T("MOVE BREAK"),
     };
 

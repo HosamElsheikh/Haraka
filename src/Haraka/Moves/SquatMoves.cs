@@ -159,4 +159,33 @@ public static class SquatMoves
             }
             return p;
         }, seconds: 60, twoSided: true);
+
+    /// <summary>
+    /// Wall sit: back flat against a wall, slide down until the thighs are level, as if sitting on an invisible chair.
+    /// A quad and endurance hold; also called "maboo" in some gyms. The wall is drawn behind the back.
+    /// </summary>
+    public static readonly Exercise WallSit = new("Wall sit",
+        "Back flat against a wall, feet hip-width apart and about two foot-lengths out. Slide down until your thighs are " +
+        "level with the floor, knees right above your ankles, as if sitting on an invisible chair. Hands on your thighs, " +
+        "breathe steadily and hold. Too hard? Stop higher up; only go as low as your knees are happy with.",
+        Category.Legs, 45, false, (g, area, t, col) =>
+        {
+            float v = Hold(t, 45);
+            const float wallX = -50, ankleX = 22;
+            var hip = new PointF(wallX + 19, Lerp(-112, -58, v));   // the head (radius 17) just touches the wall
+            var ankle = new PointF(ankleX, -4);
+            var (th, sh) = SideFigure.Ik(hip, ankle, SideFigure.Thigh, SideFigure.Shin, 1);
+            var knee = SideFigure.Along(hip, th, SideFigure.Thigh);
+            var p = new SidePose
+            {
+                Fixed = true, X = hip.X, Y = hip.Y, Torso = 180, Head = 0,
+                NearThigh = th, NearShin = sh, NearFlex = -sh,
+                FarThigh = th, FarShin = sh, FarFlex = -sh,
+                NearHand = new PointF(knee.X - 10, knee.Y - 6), FarHand = new PointF(knee.X - 13, knee.Y - 5), ElbowBend = -1,
+            };
+            float s = SideFigure.Scale(area);
+            using (var pen = new Pen(Color.FromArgb(85, col), MathF.Max(1.2f, 4 * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawLine(pen, SideFigure.Project(area, new PointF(wallX, 0)), SideFigure.Project(area, new PointF(wallX, -282)));
+            SideFigure.Draw(g, area, p, col);
+        }) { Hold = true };
 }

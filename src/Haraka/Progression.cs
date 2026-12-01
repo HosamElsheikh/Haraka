@@ -373,7 +373,9 @@ public static class Planner
 
     /// <summary>
     /// Builds one break. The day is shaped around when your body is strongest:
-    ///   Day      (most of the day, ~3 min): a 45 s exercise snack (every 3rd: mobility) + a lower-back and a hamstring
+    ///   WakeUp   (first break of the morning, ~4 min): a cardio circuit (march, jacks, high knees, sky reaches) + a
+    ///            calf or hamstring stretch.
+    ///   Day      (most of the day, ~3 min): a 45 s exercise snack (every 3rd: mobility) + a lower-back (or calf) and a hamstring
     ///            stretch; every 4th break is a kegel set + one stretch instead.
     ///   Strength (last ~90 min of work, ~4 min): one strength set + one core set + the two stretches.
     ///   Finisher (once, ~30 min before you leave, ~12 min): the Recommended Routine's warm-up, two rounds of a
@@ -386,11 +388,23 @@ public static class Planner
         var have = s.Training.Gear;
         var lowBack = OfCategory(Category.LowerBack, have);
         var hams = OfCategory(Category.Hamstring, have);
+        var calves = OfCategory(Category.Calf, have);
         var plan = new List<Planned>();
         void Add(Planned? p) { if (p is not null) plan.Add(p); }
+        // The third stretch takes turns: lower back one break, calves the next (hamstrings come every time).
+        Planned BackOrCalf(int i) => new(i % 2 == 0 ? Pick(lowBack, i / 2) : Pick(calves, i / 2));
 
         switch (kind)
         {
+            case BreakKind.WakeUp:
+            {
+                // First break of the morning: a short cardio circuit to get the heart rate up after sleep, then one
+                // stretch for the legs. Short preps keep it moving.
+                foreach (var name in new[] { "March in place", "Jumping jacks", "High knees", "Squat sky reaches", "High knees" })
+                    if (Named(name) is Exercise e) Add(new Planned(e, Prep: WarmupPrep, Seconds: 30));
+                Add(new Planned(round % 2 == 0 ? Pick(calves, round / 2) : Pick(hams, round / 2), Prep: WarmupPrep));
+                break;
+            }
             case BreakKind.Finisher:
             {
                 // Warm-up, Recommended Routine style (no-equipment stand-ins where needed).
@@ -419,7 +433,7 @@ public static class Planner
                 Add(FromLadder(core[(round + 1) % core.Length], s));
 
                 // Cool-down: one stretch, alternating lower back / hamstrings.
-                Add(new Planned(round % 2 == 0 ? Pick(lowBack, round / 2) : Pick(hams, round / 2)));
+                Add(new Planned((round % 3) switch { 0 => Pick(lowBack, round / 3), 1 => Pick(hams, round / 3), _ => Pick(calves, round / 3) }));
                 break;
             }
             case BreakKind.Game:
@@ -445,7 +459,7 @@ public static class Planner
                     () => FromLadder("legraise", s), () => FromLadder("antirot", s), () => new Planned(Named("Dead bugs")!),
                 };
                 Add(coreOptions[round % coreOptions.Count]());
-                Add(new Planned(Pick(lowBack, round)));
+                Add(BackOrCalf(round));
                 Add(new Planned(Pick(hams, round)));
                 break;
             }
@@ -458,9 +472,10 @@ public static class Planner
                     Add(new Planned(round % 8 == 0 ? Pick(lowBack, round / 4) : Pick(hams, round / 4)));
                     break;
                 }
-                if (round % 3 == 0) Add(new Planned(Pick(OfCategory(Category.Mobility, have), round / 3)));
+                if (round % 5 == 2 && Named("Wall sit") is Exercise wallSit) Add(new Planned(wallSit));   // every 5th: a wall sit
+                else if (round % 3 == 0) Add(new Planned(Pick(OfCategory(Category.Mobility, have), round / 3)));
                 else Add(new Planned(Pick(OfCategory(Category.Warmup, have), round)));
-                Add(new Planned(Pick(lowBack, round)));
+                Add(BackOrCalf(round));
                 Add(new Planned(Pick(hams, round)));
                 break;
             }

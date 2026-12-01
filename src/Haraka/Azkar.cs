@@ -126,8 +126,9 @@ public sealed class AzkarForm : Form
         _left = _items.Select(i => i.Count).ToArray();
         _box = new Rectangle(S(32), S(112), ClientSize.Width - S(64), S(430));
 
-        _back = MakeButton(L.T("‹  Back"), primary: false);
-        _next = MakeButton(L.T("Next  ›"), primary: true);
+        _back = MakeButton("", primary: false);
+        _next = MakeButton("", primary: true);
+        Tones.Label(_back, L.T("Back"), Tones.Mark.Back);
         _later = MakeButton(L.T("Close"), primary: false);
         _back.Click += (_, _) => { if (_index > 0) Go(_index - 1); };
         _next.Click += (_, _) =>
@@ -170,7 +171,7 @@ public sealed class AzkarForm : Form
         if (_left[_index] == 0)
         {
             Sounds.PlayAzkarChime();
-            if (_index + 1 < _items.Count) _advanceAt = Now + 0.8;   // a moment to see the tick, then move on
+            _advanceAt = Now + 0.8;   // a moment to see the tick, then move on (after the last one, the reader closes)
         }
         _anim.Start();
         Invalidate();
@@ -186,7 +187,11 @@ public sealed class AzkarForm : Form
 
     void OnAnim()
     {
-        if (_advanceAt >= 0 && Now >= _advanceAt) Go(_index + 1);
+        if (_advanceAt >= 0 && Now >= _advanceAt)
+        {
+            if (_index + 1 < _items.Count) Go(_index + 1);
+            else { _anim.Stop(); Finished = true; Close(); return; }
+        }
         if (_advanceAt < 0 && Now - _tapAt > 0.4) _anim.Stop();
         Invalidate();
     }
@@ -213,7 +218,9 @@ public sealed class AzkarForm : Form
     void UpdateButtons()
     {
         _back.Enabled = _index > 0;
-        _next.Text = _index + 1 < _items.Count ? L.T("Next  ›") : L.T("Done  ✓");
+        bool more = _index + 1 < _items.Count;
+        Tones.Label(_next, more ? L.T("Next") : L.T("Done"), more ? Tones.Mark.Next : Tones.Mark.Check);
+        _back.Invalidate();   // dims its chevron when disabled
     }
 
     /// <summary>Haraka.exe --azkar-preview &lt;folder&gt;: renders a few pages of each reading to PNG.</summary>

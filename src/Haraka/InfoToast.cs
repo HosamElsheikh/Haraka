@@ -151,6 +151,7 @@ public sealed class InfoToast : Form
             ("prayer", new(Gold, L.Rtl ? "الظهر" : "Dhuhr  ·  الظهر", L.F("It's time for {0} prayer ({1}).", L.T("Dhuhr"), At(12, 3)), L.T("A bell chime plays until you pick an athan recording (tray menu)."), new[] { L.T("Stop athan") }, Crescent, 60)),
             ("azkar-morning", new(Dawn, L.Rtl ? "أذكار الصباح" : "أذكار الصباح  ·  Morning azkar", L.T("A few minutes of morning remembrance. Read them now?"), "", new[] { L.T("Read now"), L.T("Later") }, Sun, 60)),
             ("azkar-evening", new(Dawn, L.Rtl ? "أذكار المساء" : "أذكار المساء  ·  Evening azkar", L.T("A few minutes of evening remembrance. Read them now?"), "", new[] { L.T("Read now"), L.T("Later") }, Crescent, 60)),
+            ("break-soon", new(Mint, L.T("Break in 1 minute"), L.T("Finish your thought, then stand up."), "", new[] { L.T("Start now"), L.T("OK") }, Countdown(60), 60)),
             ("standup", new(Mint, L.T("Stand up for a minute"), L.T("You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths."), "", new[] { L.T("Done"), L.T("Later") }, StandUpArt, 60)),
             ("heads-up", new(Gold, L.Rtl ? L.F("{0} in {1} minutes", "الجمعة", 30) : L.F("{0} in {1} minutes", "Jumu'ah", 30) + "  ·  الجمعة", L.F("Dhuhr is at {0}. Time to get ready for Jumu'ah.", At(11, 42)), "", new[] { L.T("OK") }, Crescent, 60)),
             ("audio-call", new(Mint, L.T("Audio-only call: stand up"), L.T("Your camera's off, so nobody sees you: stand or pace while you listen. It's the easiest movement of the day."), "", new[] { L.T("Standing"), L.T("Not now") }, WalkArt, 60)),
@@ -263,6 +264,33 @@ public sealed class InfoToast : Form
         var reach = Exercises.Catalog.First(e => e.Name == "Overhead reach");
         reach.Draw(g, a, t, accent);
     }
+
+    /// <summary>A ring that empties as the seconds run out, with the seconds left in the middle (the minute before a break).</summary>
+    public static ArtDrawer Countdown(float seconds) => (g, a, t, accent) =>
+    {
+        float left = MathF.Max(0, seconds - t);
+        float d = Math.Min(a.Width, a.Height) * 0.78f;
+        var r = new RectangleF(a.Left + (a.Width - d) / 2, a.Top + (a.Height - d) / 2, d, d);
+        float width = MathF.Max(3, d * 0.075f);
+        using (var track = new Pen(Color.FromArgb(55, accent), width)) g.DrawEllipse(track, r);
+        float sweep = 360f * left / MathF.Max(1, seconds);
+        if (sweep > 0.5f)
+            using (var arc = new Pen(accent, width) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawArc(arc, r, -90, -sweep);
+        // A dot riding the end of the arc, like a second hand.
+        float ang = (-90 - sweep) * MathF.PI / 180, rr = d / 2;
+        var c = new PointF(r.Left + rr, r.Top + rr);
+        using (var dot = new SolidBrush(accent))
+            g.FillEllipse(dot, c.X + rr * MathF.Cos(ang) - width, c.Y + rr * MathF.Sin(ang) - width, 2 * width, 2 * width);
+        using var font = new Font("Segoe UI Semibold", d * 0.34f, GraphicsUnit.Pixel);
+        using var small = new Font("Segoe UI", d * 0.12f, GraphicsUnit.Pixel);
+        TextRenderer.DrawText(g, ((int)MathF.Ceiling(left)).ToString(), font,
+            new Rectangle((int)r.Left, (int)(r.Top + d * 0.16f), (int)d, (int)(d * 0.46f)), accent,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, L.T("sec"), small,
+            new Rectangle((int)r.Left, (int)(r.Top + d * 0.62f), (int)d, (int)(d * 0.16f)), Color.FromArgb(190, accent),
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    };
 
     /// <summary>An eye that blinks now and then (20-20-20 eye rest).</summary>
     public static void EyeArt(Graphics g, RectangleF a, float t, Color accent)

@@ -21,10 +21,10 @@ public struct Pose
     };
 }
 
-public enum Category { Warmup, Mobility, Strength, Legs, Core, LowerBack, Hamstring }
+public enum Category { Warmup, Mobility, Strength, Legs, Core, LowerBack, Hamstring, Calf }
 
 /// <summary>What kind of break this is; depends on the time of day (see TrayApp.KindForNow).</summary>
-public enum BreakKind { Day, Strength, Finisher, Game }
+public enum BreakKind { Day, Strength, Finisher, Game, WakeUp }
 
 /// <summary>Draws one animation frame. t = seconds since the exercise started.</summary>
 public delegate void Animation(Graphics g, RectangleF area, float t, Color color);
