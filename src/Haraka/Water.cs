@@ -225,12 +225,10 @@ public sealed class WaterCoach : IFeature
             _tipShown = true;
         }
         string progress = L.F("{0} of {1} ml today", had, target);
-        string weather = Weather is null
-            ? L.T("Weather unavailable: using the standard goal")
-            : L.F("{0}° feels-like, {1}% humidity", Math.Round(Weather.FeelsLikeC), Math.Round(Weather.HumidityPct)) + " · " + Weather.Place.Split(',')[0];
+        string weather = Weather is null ? L.T("Weather unavailable: using the standard goal") : CardWeather(Weather);
 
         _toast = _attention.Track(new WaterToast(L.T("Water time"), body, progress, weather,
-            Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target)), Priority.Nudge);
+            Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target), sky: Weather), Priority.Nudge);
         _toast.FormClosed += (_, _) =>
         {
             var answer = _toast!.Answer;
@@ -253,6 +251,17 @@ public sealed class WaterCoach : IFeature
         };
         if (_s.Water.Sound && !_quiet) Sounds.PlayWater();
         _toast.Show();
+    }
+
+    /// <summary>
+    /// The water card's two weather lines: "Partly cloudy, 29° · Cairo" and "Feels like 31° · 22% humidity". The first
+    /// line is just the place when the conditions are unknown.
+    /// </summary>
+    internal static string CardWeather(WeatherNow w)
+    {
+        string place = w.Place.Split(',')[0];
+        string first = w.Condition.Length > 0 ? L.F("{0}, {1}°", w.Condition, Math.Round(w.TempC)) + " · " + place : place;
+        return first + "\n" + L.F("Feels like {0}° · {1}% humidity", Math.Round(w.FeelsLikeC), Math.Round(w.HumidityPct));
     }
 
     public async Task RefreshWeatherAsync()
@@ -340,7 +349,8 @@ public sealed class WaterCoach : IFeature
         {
             info.Text = L.F("Today: {0} of {1} ml", MlToday, TargetMl) + " " + (_s.Water.GoalMlOverride > 0 ? L.T("(your goal)") : L.T("(from the weather)"));
             weather.Text = Weather is WeatherNow w
-                ? L.F("{0}° feels-like (high {1}°), {2}% humidity", Math.Round(w.FeelsLikeC), Math.Round(w.TodayMaxFeelsLikeC), Math.Round(w.HumidityPct)) + " · " + LocationNote
+                ? (w.Condition.Length > 0 ? L.F("{0}, {1}°", w.Condition, Math.Round(w.TempC)) + " · " : "")
+                  + L.F("{0}° feels-like (high {1}°), {2}% humidity", Math.Round(w.FeelsLikeC), Math.Round(w.TodayMaxFeelsLikeC), Math.Round(w.HumidityPct)) + " · " + LocationNote
                 : L.F("Weather: {0}", LocationNote);
             on.Checked = _s.Water.Enabled;
             sound.Checked = _s.Water.Sound;

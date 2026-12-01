@@ -10,7 +10,38 @@ public sealed record WeatherNow(
     double FeelsLikeC,
     double HumidityPct,
     double TodayMaxFeelsLikeC,
-    DateTime FetchedAt);
+    DateTime FetchedAt,
+    int Code = -1,          // WMO weather code from Open-Meteo (-1 = unknown)
+    bool IsDay = true)
+{
+    /// <summary>What the sky is doing, from the WMO code.</summary>
+    public Sky Sky => Code switch
+    {
+        0 or 1 => Sky.Clear,
+        2 => Sky.PartlyCloudy,
+        3 => Sky.Cloudy,
+        45 or 48 => Sky.Fog,
+        >= 51 and <= 67 or >= 80 and <= 82 => Sky.Rain,
+        >= 71 and <= 77 or 85 or 86 => Sky.Snow,
+        >= 95 => Sky.Storm,
+        _ => Sky.Unknown,
+    };
+
+    /// <summary>"Sunny", "Partly cloudy", "Rain"... (translated); empty if unknown.</summary>
+    public string Condition => Sky switch
+    {
+        Sky.Clear => IsDay ? L.T("Sunny") : L.T("Clear"),
+        Sky.PartlyCloudy => L.T("Partly cloudy"),
+        Sky.Cloudy => L.T("Cloudy"),
+        Sky.Fog => L.T("Foggy"),
+        Sky.Rain => Code is >= 51 and <= 57 ? L.T("Drizzle") : L.T("Rain"),
+        Sky.Snow => L.T("Snow"),
+        Sky.Storm => L.T("Thunderstorm"),
+        _ => "",
+    };
+}
+
+public enum Sky { Unknown, Clear, PartlyCloudy, Cloudy, Fog, Rain, Snow, Storm }
 
 /// <summary>
 /// Looks up your approximate location (from the internet connection, or a city you typed) and the current weather.
@@ -73,7 +104,7 @@ public static class WeatherService
         string lat = place.Lat.ToString("0.##", CultureInfo.InvariantCulture);
         string lon = place.Lon.ToString("0.##", CultureInfo.InvariantCulture);
         string url = $"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}" +
-                     "&current=temperature_2m,apparent_temperature,relative_humidity_2m" +
+                     "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day" +
                      "&daily=apparent_temperature_max&timezone=auto&forecast_days=1";
         return TryAsync(url, root =>
         {
@@ -90,7 +121,9 @@ public static class WeatherService
                 feels,
                 cur.GetProperty("relative_humidity_2m").GetDouble(),
                 max,
-                DateTime.Now);
+                DateTime.Now,
+                cur.TryGetProperty("weather_code", out var code) && code.ValueKind == JsonValueKind.Number ? code.GetInt32() : -1,
+                !cur.TryGetProperty("is_day", out var day) || day.ValueKind != JsonValueKind.Number || day.GetInt32() == 1);
         });
     }
 

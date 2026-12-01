@@ -20,6 +20,7 @@ public sealed class WaterToast : Form
     static readonly Color Mist = Color.FromArgb(160, 200, 228);
 
     readonly string _title, _body, _progress, _weather;
+    readonly WeatherNow? _sky;   // draws a small weather icon before the weather lines
     readonly float _fromFill, _toFill;   // glass level before / after this glass (0..1)
     readonly Stopwatch _clock = Stopwatch.StartNew();
     readonly System.Windows.Forms.Timer _frame = new() { Interval = 30 };
@@ -33,9 +34,9 @@ public sealed class WaterToast : Form
 
     public WaterAnswer Answer { get; private set; } = WaterAnswer.Ignored;
 
-    public WaterToast(string title, string body, string progress, string weather, float fromFill, float toFill, int autoCloseSeconds = 60)
+    public WaterToast(string title, string body, string progress, string weather, float fromFill, float toFill, int autoCloseSeconds = 60, WeatherNow? sky = null)
     {
-        _title = title; _body = body; _progress = progress; _weather = weather;
+        _title = title; _body = body; _progress = progress; _weather = weather; _sky = sky;
         _fromFill = Math.Clamp(fromFill, 0, 1); _toFill = Math.Clamp(toFill, 0, 1);
         _autoCloseSeconds = autoCloseSeconds;
         _k = DeviceDpi / 96f;
@@ -48,7 +49,7 @@ public sealed class WaterToast : Form
         BackColor = Deep;
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(S(392), S(168));
+        ClientSize = new Size(S(392), S(186));
         Opacity = 0;
 
         _fTitle = new Font("Segoe UI Semibold", 17 * _k, GraphicsUnit.Pixel);
@@ -58,7 +59,7 @@ public sealed class WaterToast : Form
 
         Location = ToastStack.Place(this, _k);
 
-        float bx = S(132), by = S(124), bh = S(30);
+        float bx = S(132), by = S(142), bh = S(30);
         // "Drank it" at the end of the row (right in English, left in Arabic), "Remind me later" before it.
         _drankBtn = new RectangleF(L.Rtl ? bx : bx + S(128), by, S(118), bh);
         _laterBtn = new RectangleF(L.Rtl ? bx + S(126) : bx, by, S(120), bh);
@@ -108,8 +109,9 @@ public sealed class WaterToast : Form
     public static void RenderPreview(string dir)
     {
         Directory.CreateDirectory(dir);
+        var sample = new WeatherNow("Cairo, Egypt", 29, 31, 22, 33, DateTime.Now, Code: 2);
         using var toast = new WaterToast(L.T("Water time"), L.T("You just worked out: have a glass of water."),
-            L.F("{0} of {1} ml today", 750, 1750), L.F("{0}° feels-like, {1}% humidity", 31, 22) + " · Cairo, Egypt", 3 / 7f, 4 / 7f);
+            L.F("{0} of {1} ml today", 750, 1750), WaterCoach.CardWeather(sample), 3 / 7f, 4 / 7f, sky: sample);
         var frames = new (float t, double drankAt)[] { (0.3f, -1), (0.62f, -1), (0.9f, -1), (2.5f, -1), (3.3f, 2.6), (4.0f, 2.6) };
         int w = toast.ClientSize.Width, h = toast.ClientSize.Height;
         using var sheet = new Bitmap(w * 3, h * 2);
@@ -157,8 +159,20 @@ public sealed class WaterToast : Form
             TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
         TextRenderer.DrawText(g, _progress, _fSmall, new Rectangle((int)tx, S(82), textW, S(18)),
             Color.FromArgb(225, Foam), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
-        TextRenderer.DrawText(g, _weather, _fSmall, new Rectangle((int)tx, S(100), textW, S(18)),
-            Color.FromArgb(190, Mist), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
+        // Weather: up to two lines (conditions; feels-like and humidity), with a small icon in front when known.
+        var lines = _weather.Split('\n');
+        int iconW = _sky is { Sky: not Sky.Unknown } ? S(38) : 0;   // the icon spans both weather lines
+        if (iconW > 0)
+        {
+            float ix = L.Rtl ? tx + textW - S(30) : tx;
+            DrawSky(g, new RectangleF(ix, S(102), S(30), S(30)), _sky!, Color.FromArgb(225, Foam), t);
+        }
+        for (int i = 0; i < lines.Length && i < 2; i++)
+        {
+            int ox = L.Rtl ? 0 : iconW;
+            TextRenderer.DrawText(g, lines[i], _fSmall, new Rectangle((int)tx + ox, S(100 + 18 * i), textW - iconW, S(18)),
+                Color.FromArgb(i == 0 ? 215 : 175, Mist), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
+        }
 
         // ---- buttons ----
         DrawButton(g, _drankBtn, _drankAt >= 0 ? L.T("Cheers!") : L.T("Drank it"), filled: true, _hoverDrank);
@@ -166,6 +180,73 @@ public sealed class WaterToast : Form
 
         using var border = new Pen(Color.FromArgb(70, Aqua));
         g.DrawRectangle(border, 0, 0, w - 1, h - 1);
+    }
+
+    /// <summary>A tiny line icon for the sky: sun or moon, cloud, rain drops, snow dots, a lightning bolt, fog lines.</summary>
+    static void DrawSky(Graphics g, RectangleF r, WeatherNow w, Color c, float t)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float u = r.Width / 16f;
+        using var pen = new Pen(c, MathF.Max(1.3f, 1.5f * u)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var fill = new SolidBrush(c);
+        PointF P(float x, float y) => new(r.Left + x * u, r.Top + y * u);
+
+        void SunOrMoon(float cx, float cy, float rad, bool rays)
+        {
+            if (w.IsDay)
+            {
+                g.FillEllipse(fill, r.Left + (cx - rad) * u, r.Top + (cy - rad) * u, 2 * rad * u, 2 * rad * u);
+                if (!rays) return;
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = i * MathF.PI / 4 + t * 0.3f;
+                    g.DrawLine(pen, P(cx + (rad + 1.6f) * MathF.Cos(a), cy + (rad + 1.6f) * MathF.Sin(a)),
+                                    P(cx + (rad + 3.2f) * MathF.Cos(a), cy + (rad + 3.2f) * MathF.Sin(a)));
+                }
+            }
+            else
+            {
+                using var moon = new GraphicsPath();
+                moon.AddEllipse(r.Left + (cx - rad - 1) * u, r.Top + (cy - rad - 1) * u, 2 * (rad + 1) * u, 2 * (rad + 1) * u);
+                using var region = new Region(moon);
+                using var bite = new GraphicsPath();
+                bite.AddEllipse(r.Left + (cx - rad + 2) * u, r.Top + (cy - rad - 3) * u, 2 * (rad + 1) * u, 2 * (rad + 1) * u);
+                region.Exclude(bite);
+                g.FillRegion(fill, region);
+            }
+        }
+
+        void Cloud(float dy)
+        {
+            using var path = new GraphicsPath();
+            path.AddArc(P(2, 7 + dy).X, P(2, 7 + dy).Y, 6 * u, 6 * u, 90, 180);
+            path.AddArc(P(4.5f, 3.5f + dy).X, P(4.5f, 3.5f + dy).Y, 7 * u, 7 * u, 200, 140);
+            path.AddArc(P(9, 6 + dy).X, P(9, 6 + dy).Y, 6 * u, 6 * u, 270, 180);
+            path.CloseFigure();
+            g.DrawPath(pen, path);
+        }
+
+        switch (w.Sky)
+        {
+            case Sky.Clear: SunOrMoon(8, 8, 3.6f, rays: true); break;
+            case Sky.PartlyCloudy: SunOrMoon(11, 4.5f, 2.6f, rays: false); Cloud(2); break;
+            case Sky.Cloudy: Cloud(1); break;
+            case Sky.Fog:
+                for (int i = 0; i < 3; i++) g.DrawLine(pen, P(2 + i % 2 * 2, 5 + 3.5f * i), P(14 - (i + 1) % 2 * 2, 5 + 3.5f * i));
+                break;
+            case Sky.Rain:
+                Cloud(-2);
+                for (int i = 0; i < 3; i++) { float x = 5 + 3.2f * i, d = (t * 1.5f + i * 0.33f) % 1f; g.DrawLine(pen, P(x, 12 + 2 * d), P(x - 0.8f, 13.6f + 2 * d)); }
+                break;
+            case Sky.Snow:
+                Cloud(-2);
+                for (int i = 0; i < 3; i++) g.FillEllipse(fill, P(4.4f + 3.2f * i, 12.6f + (i % 2)).X, P(0, 12.6f + (i % 2)).Y, 1.8f * u, 1.8f * u);
+                break;
+            case Sky.Storm:
+                Cloud(-2);
+                g.DrawLines(pen, new[] { P(9, 10), P(7, 13), P(9.5f, 13), P(7.5f, 16) });
+                break;
+        }
     }
 
     void DrawWave(Graphics g, int w, int h, float baseY, float amp, float len, float speed, float t, Color c)
