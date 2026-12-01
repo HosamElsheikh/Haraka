@@ -196,8 +196,10 @@ public static class AthanPlayer
             Send("set athan time format milliseconds");
             if (meeting)
             {
+                // Timed on our own clock, not "play ... to <ms>": Windows' mp3 player can misjudge positions (it reads the
+                // bundled 180 s recording as 270 s long), which cut the athan off after about 7 s instead of 10.
                 int ms = Math.Clamp(s.Prayers.MeetingSeconds, 3, 60) * 1000;
-                if (Send($"play athan from 0 to {ms}") == 0) { FadeOut(volume, ms); return true; }
+                if (Send("play athan from 0") == 0) { FadeOut(volume, ms); return true; }
             }
             else if (Send("play athan") == 0) return true;
             Stop();
