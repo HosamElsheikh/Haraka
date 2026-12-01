@@ -10,6 +10,9 @@ Haraka was called StandUp before. On its first start it copies your settings, hi
 
 ## Build (needs the .NET 8 SDK on Windows)
 
+Quickest: double-click **`Publish.cmd`** (next to `Haraka.sln`). It builds the exe, stops the running Haraka, copies
+the new one to `%LOCALAPPDATA%\Haraka` and starts it; your settings and history stay as they are. By hand:
+
     dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 
 Copy `publish\Haraka.exe` somewhere permanent (e.g. `%LOCALAPPDATA%\Haraka\`), then run it once.
@@ -51,8 +54,10 @@ export never includes your location, calendar link, athan file, levels or histor
 - 1-minute heads-up balloon before each break.
 - The break window stays on top but does **not** steal keyboard focus, so you can't
   accidentally dismiss it by pressing Enter mid-sentence.
-- No keyboard/mouse input for 5+ minutes (or PC asleep/locked) = you already got up,
-  so the sit timer resets.
+- A short time away, locked or asleep still counts as sitting. Away for 30+ minutes (no keyboard/mouse, or the PC
+  asleep) counts as a break: the sit timer starts over when you're back.
+- A Teams call hides the azkar reader and a break you're in the middle of; they come back where you left off right
+  after you hang up.
 - Snooze 5 min (twice in a row max), Skip, or "Pause for 1 hour" for meetings.
 - **Microsoft Teams meetings**: no exercise window while you're in one (see [Meetings](#meetings)).
 - Exercises that work one side at a time (stretches, bird dog, side planks...) give you a **6-second switch pause**

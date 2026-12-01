@@ -98,8 +98,11 @@ public sealed class GameCoach : IFeature
         };
     }
 
-    /// <summary>Called by the tray app before it builds the Moment: is a game on?</summary>
-    public bool Update(DateTime now, bool running)
+    /// <summary>
+    /// Called by the tray app before it builds the Moment: is a game on? inCall = in a Teams call: like a game, the break
+    /// and the azkar reader step aside for it and come back where you were right after you hang up.
+    /// </summary>
+    public bool Update(DateTime now, bool running, bool inCall = false)
     {
         var ended = _watch.Update(running, now);
         if (running && _pending) _pending = false;   // straight into the next game: its end will ask again
@@ -111,24 +114,31 @@ public sealed class GameCoach : IFeature
         }
 
         bool inGame = _watch.InGame;
-        if (inGame && !_wasInGame)
+        if (inGame && !_wasInGame) _attention.ClearForBreak();   // a game just started: open cards step aside too
+        if (inGame) _gameDuringAside = true;
+
+        bool aside = inGame || inCall;
+        if (aside && !_wasAside)
         {
-            // A game just started: open cards step aside, and the break / azkar reader hide with their progress.
-            _attention.ClearForBreak();
+            // A game or a call just started: the break / azkar reader hide with their progress.
             _suspended.Clear();
             _suspended.AddRange(_pausable.Where(p => p.Suspend()));
         }
-        else if (!inGame && _wasInGame)
+        else if (!aside && _wasAside)
         {
-            // It's over: everything comes back where you left it. A break you were in the middle of is the
-            // after-game break, so no second one after it.
+            // It's over (the game and the call): everything comes back where you left it. A break you were in the
+            // middle of during a game is the after-game break, so no second one after it.
             foreach (var p in _suspended) p.Resume();
-            if (_breaks is IPausable b && _suspended.Contains(b)) _pending = false;
+            if (_gameDuringAside && _breaks is IPausable b && _suspended.Contains(b)) _pending = false;
             _suspended.Clear();
+            _gameDuringAside = false;
         }
         _wasInGame = inGame;
+        _wasAside = aside;
         return inGame;
     }
+
+    bool _wasAside, _gameDuringAside;
 
     /// <summary>Windows hidden for the current game (tests).</summary>
     internal int SuspendedCount => _suspended.Count;

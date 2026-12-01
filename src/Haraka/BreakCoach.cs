@@ -2,7 +2,7 @@ namespace Haraka;
 
 /// <summary>
 /// The exercise breaks: counts seated time, opens the break window when it's time (or a small stand-up card during a
-/// Teams meeting), the end-of-day workout, snoozes, "you were away so that counted", and moving a break into the gap
+/// Teams meeting), the end-of-day workout, snoozes, and moving a break into the gap
 /// before a meeting from your calendar. Also its tray menus: take a break now, my levels, my equipment, timing.
 /// </summary>
 public sealed class BreakCoach : IFeature, IBreaks, IPausable
@@ -74,17 +74,20 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     public void Tick(Moment m)
     {
         var nowUtc = DateTime.UtcNow;
-        var elapsed = nowUtc - _lastTick;   // wall-clock based, so timer drift and sleep don't matter
+        // Wall-clock based: timer drift doesn't matter, and a short sleep, lock or trip away from the keyboard still
+        // counts as sitting. Only a long absence (30 min by default) counts as a break and starts the timer over.
+        var elapsed = nowUtc - _lastTick;
         _lastTick = nowUtc;
         _ramadanNow = m.Ramadan;
+        var awayThreshold = TimeSpan.FromMinutes(_s.Breaks.AwayResetMinutes);
+        if (elapsed >= awayThreshold) _away = true;   // the PC slept that long (waking it may already count as input)
 
         if (_break != null || m.Paused) return;
         if (m.InGame) return;   // never during a game; the game coach offers its own break when it ends
         // Day off, or "Done for today": no exercise reminders (the tray menu's "Take a break now" still works).
         if (!m.Workday || m.DayClosed) return;
 
-        var awayThreshold = TimeSpan.FromMinutes(_s.Breaks.AwayResetMinutes);
-        if (elapsed > awayThreshold) _away = true;   // PC was asleep / locked for a while
+        // Windows' idle time includes time asleep, so this also catches a long sleep.
         if (m.Idle >= awayThreshold && !m.Meeting)   // listening in a meeting without typing isn't being away
         {
             _away = true;
@@ -92,7 +95,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         }
         if (_away)
         {
-            // You were up and away from the desk; that counts as a break.
+            // You were up and away from the desk long enough; that counts as a break.
             _away = false;
             ResetSitTimer();
             return;

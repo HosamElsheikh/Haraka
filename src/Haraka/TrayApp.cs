@@ -170,7 +170,7 @@ public sealed class TrayApp : ApplicationContext
         bool ramadan = Ramadan.IsRamadan(now, _s.Routine.RamadanMode);
         var prayers = _prayer.TodayTimes();
         bool meeting = Meetings.InMeeting;
-        bool inGame = _games.Update(now, Games.Running);
+        bool inGame = _games.Update(now, Games.Running, inCall: meeting);   // the break / azkar step aside for a game or a call
         // Cards wait for a break that's about to start (e.g. the 4 PM workout): they come after it.
         bool breakSoon = !paused && workday && !closed && !inGame && _breaks.DueSoon(now, ramadan);
 
@@ -210,7 +210,8 @@ public sealed class TrayApp : ApplicationContext
             if (f.Status(m) is { Length: > 0 } s) parts.Add(s);
         _status.Text = string.Join("  ·  ", parts);
         Tip(_tray, $"Haraka — {line}");
-        Tip(_waterTray, $"Haraka — {WaterLine}");
+        // Hovering the water icon also shows the weather: "Partly cloudy, 29° · Cairo" / "Feels like 31° · 22% humidity".
+        Tip(_waterTray, $"Haraka — {WaterLine}" + (_water.Weather is WeatherNow w ? "\n" + WaterCoach.CardWeather(w) : ""));
         Tip(_prayerTray, $"Haraka — {PrayerLine}");
     }
 

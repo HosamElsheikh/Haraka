@@ -16,7 +16,7 @@ public sealed class BreakSettings
     public int BreakMinutes { get; set; } = 3;         // length of a regular (day / strength) break
     public int SnoozeMinutes { get; set; } = 5;
     public int MaxSnoozes { get; set; } = 2;           // in a row, then the snooze button is disabled
-    public int AwayResetMinutes { get; set; } = 5;     // no keyboard/mouse this long = you got up, timer resets
+    public int AwayResetMinutes { get; set; } = 30;    // no keyboard/mouse (or PC asleep) this long = a break, the sit timer starts over
 }
 
 /// <summary>Your working day.</summary>
@@ -207,6 +207,8 @@ public sealed class Settings
         // An athan recording you picked inside the old StandUp folder now lives in the new one.
         if (s.Prayers.AthanFile.StartsWith(OldDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             s.Prayers.AthanFile = Path.Combine(Dir, s.Prayers.AthanFile[(OldDir.Length + 1)..]);
+        // "Away" used to mean 5 minutes without input, which reset the sit timer far too easily: the default is now 30.
+        if (s.Breaks.AwayResetMinutes == 5) s.Breaks.AwayResetMinutes = 30;
         return s;
     }
 

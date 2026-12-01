@@ -20,6 +20,15 @@ public sealed class SettingsTests
     }
     """;
 
+    [Theory]
+    [InlineData(5, 30)]    // the old default: away now means half an hour
+    [InlineData(45, 45)]
+    public void The_old_5_minute_away_time_becomes_30(int saved, int expected)
+    {
+        var s = Settings.Parse($$"""{ "Version": 3, "Breaks": { "AwayResetMinutes": {{saved}} } }""", out _);
+        Assert.Equal(expected, s.Breaks.AwayResetMinutes);
+    }
+
     [Fact]
     public void A_StandUp_settings_file_upgrades_with_every_value_kept()
     {

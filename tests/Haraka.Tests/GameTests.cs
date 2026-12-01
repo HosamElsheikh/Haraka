@@ -173,6 +173,25 @@ public sealed class GameTests
     }
 
     [Fact]
+    public void A_call_hides_the_azkar_and_the_break_and_brings_them_back_when_it_ends()
+    {
+        var breaks = new FakeBreaks { Open = true };
+        var reader = new FakeWindow { Open = true };
+        var coach = new GameCoach(new Settings(), new Attention(), breaks, breaks, reader);
+        var now = T0;
+        coach.Update(now, running: false, inCall: false);
+        for (int i = 0; i < 10; i++, now = now.AddMinutes(1))
+        {
+            coach.Update(now, running: false, inCall: true);
+            Assert.True(reader.Hidden && breaks.Hidden);   // gone for the whole call
+        }
+        coach.Update(now, running: false, inCall: false);
+        Assert.False(reader.Hidden || breaks.Hidden);     // back right after it, where you were
+        Assert.Equal((1, 1), (reader.Resumed, breaks.Resumed));
+        Assert.False(coach.Pending);                      // a call isn't a game: no after-game break
+    }
+
+    [Fact]
     public void Nothing_open_means_nothing_to_bring_back()
     {
         var breaks = new FakeBreaks();
