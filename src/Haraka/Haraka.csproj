@@ -10,6 +10,8 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- 1.0.<commit count>: CI and publish.ps1 stamp it (-p:Version), so the updater can tell which build is newer. -->
+    <Version>1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Haraka.Tests" />

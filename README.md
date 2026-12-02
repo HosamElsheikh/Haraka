@@ -8,6 +8,14 @@ drink-water reminders, prayer times with the athan, morning and evening azkar, a
 Haraka was called StandUp before. On its first start it copies your settings, history and athan recording from
 `%APPDATA%\StandUp` to `%APPDATA%\Haraka`, and moves the start-with-Windows entry to the new name.
 
+## Updates
+
+Every push to `main` that passes the tests becomes a [GitHub release](https://github.com/HosamElsheikh/Haraka/releases)
+(`v1.0.<commit count>`). The installed copy (`%LOCALAPPDATA%\Haraka\Haraka.exe`) checks for a newer one a few times a
+day (or tray → Haraka → Check for updates), downloads it, checks its SHA-256, and installs it at a quiet moment: no
+break, azkar, call, game, athan or card on screen. It restarts in a second and keeps your settings, history and the
+sit timer.
+
 ## Build (needs the .NET 8 SDK on Windows)
 
 Quickest: double-click **`Publish.cmd`** (next to `Haraka.sln`). It builds the exe, stops the running Haraka, copies

@@ -549,5 +549,15 @@
   "Haraka": "حركة",
   "Morning: after Fajr ({0}) until Dhuhr ({1})": "الصباح: بعد الفجر ({0}) حتى الظهر ({1})",
   "Evening: after Asr ({0})": "المساء: بعد العصر ({0})",
-  "Morning: after Fajr · Evening: after Asr": "الصباح: بعد الفجر · المساء: بعد العصر"
+  "Morning: after Fajr · Evening: after Asr": "الصباح: بعد الفجر · المساء: بعد العصر",
+  "Check for updates (version {0})": "البحث عن تحديث (الإصدار {0})",
+  "Update {0} downloaded: installs at a quiet moment": "تم تنزيل التحديث {0}: يُثبَّت في وقت هادئ",
+  "Updates": "التحديثات",
+  "Only the installed copy (in %LOCALAPPDATA%\\Haraka) updates itself.": "النسخة المثبّتة فقط (في %LOCALAPPDATA%\\Haraka) تحدّث نفسها.",
+  "Version {0} is downloaded and installs at a quiet moment.": "تم تنزيل الإصدار {0} وسيُثبَّت في وقت هادئ.",
+  "You have the latest version ({0}).": "لديك أحدث إصدار ({0}).",
+  "Downloading version {0}…": "جارٍ تنزيل الإصدار {0}…",
+  "Couldn't check for updates: {0}": "تعذّر البحث عن تحديث: {0}",
+  "Haraka updated": "تم تحديث حركة",
+  "Now on version {0}.": "الإصدار الحالي {0}."
 }

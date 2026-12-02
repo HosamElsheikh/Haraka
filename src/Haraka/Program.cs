@@ -4,6 +4,8 @@ internal static class Program
 {
     /// <summary>This copy was started by the crash handler.</summary>
     internal static bool Restarted;
+    /// <summary>This copy was just installed by the updater.</summary>
+    internal static bool Updated;
 
     [STAThread]
     static void Main(string[] args)
@@ -143,6 +145,7 @@ internal static class Program
 
         // "--restarted": started again after a crash (see Crash.cs); the tray app says so once it's up.
         Restarted = args.Contains("--restarted");
+        Updated = args.Contains("--updated");   // started by the updater (see Updater.cs)
 
         using var mutex = new Mutex(true, @"Local\Haraka-Reminder-SingleInstance", out bool isNew);
         if (!isNew) { Crash.Note($"not started: already running ({Environment.ProcessPath})"); return; }

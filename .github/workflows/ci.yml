@@ -8,12 +8,21 @@ on:
 jobs:
   build-and-test:
     runs-on: windows-latest
+    permissions:
+      contents: write   # to publish the release that installed copies update themselves from
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the full history: the version is 1.0.<commit count>
 
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
+
+      - name: Version
+        id: version
+        shell: bash
+        run: echo "number=1.0.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Build
         run: dotnet build Haraka.sln -c Release
@@ -22,9 +31,24 @@ jobs:
         run: dotnet test Haraka.sln -c Release --no-build --logger "trx;LogFileName=results.trx"
 
       - name: Publish the exe
-        run: dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+        run: dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=${{ steps.version.outputs.number }} -o publish
 
       - uses: actions/upload-artifact@v7
         with:
           name: Haraka
           path: publish/Haraka.exe
+
+      # Every push to main becomes a release; Haraka checks for the latest one and installs it (see Updater.cs).
+      - name: Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ steps.version.outputs.number }}"
+          git log -1 --format=%B | grep -v '^Co-Authored-By:' > notes.txt
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" publish/Haraka.exe --clobber
+          else
+            gh release create "$tag" publish/Haraka.exe --title "Haraka $tag" --notes-file notes.txt --target "$GITHUB_SHA"
+          fi

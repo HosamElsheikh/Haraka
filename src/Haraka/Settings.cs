@@ -113,6 +113,8 @@ public sealed class AppState
     public string AzkarEveningDate { get; set; } = "";
     public string DeskCheckWeek { get; set; } = "";     // ISO week the last desk check was done (yyyy-Www)
     public string DayClosedDate { get; set; } = "";     // "Done for today" pressed on this day
+    public double SitLeftSeconds { get; set; } = -1;    // the sit timer when Haraka last exited (-1 = none), so a restart carries on
+    public DateTime SitSavedUtc { get; set; }
 }
 
 public sealed class Settings

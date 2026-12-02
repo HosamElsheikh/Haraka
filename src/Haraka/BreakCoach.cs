@@ -36,6 +36,28 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     {
         _s = s; _attention = attention; _calendar = calendar; _prayerWithin = prayerWithin; _notify = notify;
         ResetSitTimer();
+        RestoreTimer(DateTime.UtcNow);
+    }
+
+    /// <summary>On exit (an update, a language change, Windows restarting): remember the sit timer.</summary>
+    public void SaveTimer()
+    {
+        _s.State.SitLeftSeconds = Math.Max(0, _remaining.TotalSeconds);
+        _s.State.SitSavedUtc = DateTime.UtcNow;
+        _s.Save();
+    }
+
+    /// <summary>
+    /// A restart carries on with the sit timer (the time Haraka wasn't running counts too), unless it was off for longer
+    /// than the away time: then you were away and it starts over.
+    /// </summary>
+    internal void RestoreTimer(DateTime nowUtc)
+    {
+        if (_s.State.SitLeftSeconds < 0) return;
+        var gap = nowUtc - _s.State.SitSavedUtc;
+        if (gap >= TimeSpan.Zero && gap < TimeSpan.FromMinutes(_s.Breaks.AwayResetMinutes))
+            _remaining = TimeSpan.FromSeconds(_s.State.SitLeftSeconds) - gap;
+        _s.State.SitLeftSeconds = -1;   // used once
     }
 
     public bool IsOpen => _break != null;

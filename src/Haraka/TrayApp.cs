@@ -25,6 +25,8 @@ public sealed class TrayApp : ApplicationContext
     readonly AzkarCoach _azkar;
     readonly DayCoach _day;
     readonly GameCoach _games;
+    readonly Updater _updater;
+    readonly List<ToolStripMenuItem> _updateItems = new();
     readonly IFeature[] _tickOrder;     // water, prayer, azkar, the daily routine, then the breaks
     readonly IFeature[] _statusOrder;   // "… breaks today · water … · iftar … · Dhuhr …"
 
@@ -50,6 +52,8 @@ public sealed class TrayApp : ApplicationContext
         _prayerTray = new NotifyIcon { Icon = _icons[0], Visible = true, Text = "Haraka" };
         _waterTray = new NotifyIcon { Icon = _icons[1], Visible = true, Text = "Haraka" };
         _tray = new NotifyIcon { Icon = _icons[2], Visible = true, Text = "Haraka" };
+        _updater = new Updater(Notify, exe => RestartInto(exe, "updating to a new version", "--updated"));
+        Updater.CleanUp();
 
         // ---- the features ----
         _calendar = new CalendarFeed(_s);
@@ -102,10 +106,15 @@ public sealed class TrayApp : ApplicationContext
         _tick.Tick += (_, _) => Tick();
         _tick.Start();
         Microsoft.Win32.SystemEvents.SessionEnding += (_, e) =>
+        {
+            _breaks.SaveTimer();   // the sit timer carries on after the restart
             Crash.Note(e.Reason == Microsoft.Win32.SessionEndReasons.Logoff ? "Windows is signing out" : "Windows is shutting down or restarting");
+        };
 
         if (Program.Restarted)
             Notify(L.T("Haraka restarted after a problem"), L.F("What happened is in {0}", Crash.LogPath));
+        else if (Program.Updated)
+            Notify(L.T("Haraka updated"), L.F("Now on version {0}.", Updater.Current));
         else if (firstRun)
             Notify(L.T("Haraka is running"),
                 L.F("I'll remind you to move every {0} minutes and start with Windows. Right-click the tray icon for options.", _s.Breaks.SitMinutes));
@@ -126,7 +135,9 @@ public sealed class TrayApp : ApplicationContext
         var autoStart = new ToolStripMenuItem(L.T("Start with Windows"));
         autoStart.Click += (_, _) => { AutoStart.Set(!AutoStart.IsEnabled); RefreshShared(); };
         _autoStartItems.Add(autoStart);
-        app.DropDownItems.AddRange(new ToolStripItem[] { SoundMenu(), ShareMenu(), LanguageMenu(), autoStart });
+        var update = new ToolStripMenuItem(_updater.MenuText, null, (_, _) => _ = _updater.CheckAsync(manual: true));
+        _updateItems.Add(update);
+        app.DropDownItems.AddRange(new ToolStripItem[] { SoundMenu(), ShareMenu(), LanguageMenu(), autoStart, update });
         menu.Add(MenuBuilder.App, app);
         menu.Separator(MenuBuilder.Exit);
         menu.Add(MenuBuilder.Exit, new ToolStripMenuItem(L.T("Exit"), null, (_, _) => { _exitReason = "exited from the tray menu"; ExitThread(); }));
@@ -136,6 +147,7 @@ public sealed class TrayApp : ApplicationContext
     {
         foreach (var p in _pauseItems) p.Text = _pausedUntil is null ? L.T("Pause for 1 hour") : L.T("Resume reminders");
         foreach (var a in _autoStartItems) a.Checked = AutoStart.IsEnabled;
+        foreach (var u in _updateItems) u.Text = _updater.MenuText;
     }
 
     /// <summary>Gives a tray icon its menu; left-click shows its status line.</summary>
@@ -180,6 +192,8 @@ public sealed class TrayApp : ApplicationContext
 
         _calendar.Tick();
         foreach (var f in _tickOrder) f.Tick(m);
+        // A downloaded update installs only when a restart interrupts nothing: no break, azkar, call, game, athan or card.
+        _updater.Tick(!m.BreakOpen && !m.Meeting && !m.InGame && !AthanPlayer.IsPlaying && !_attention.ExclusiveOpen && _attention.CardCount == 0);
         UpdateStatus();
     }
 
@@ -274,8 +288,14 @@ public sealed class TrayApp : ApplicationContext
     void Restart()
     {
         if (Settings.DisableSaving || Environment.ProcessPath is not string exe) return;
-        System.Diagnostics.Process.Start(exe, $"--after {Environment.ProcessId}");
-        _exitReason = "restarting (language change)";
+        RestartInto(exe, "restarting (language change)");
+    }
+
+    /// <summary>Starts exe (it waits for this copy to exit, see Program), then exits; the sit timer carries over.</summary>
+    void RestartInto(string exe, string reason, string extra = "")
+    {
+        System.Diagnostics.Process.Start(exe, $"--after {Environment.ProcessId} {extra}".TrimEnd());
+        _exitReason = reason;
         ExitThread();
     }
 
@@ -351,6 +371,7 @@ public sealed class TrayApp : ApplicationContext
         Crash.Note(_exitReason ?? "exited");
         _tick.Stop();
         foreach (var f in _tickOrder) f.Close();
+        _breaks.SaveTimer();
         History.Save(force: true);
         foreach (var t in new[] { _tray, _waterTray, _prayerTray }) { t.Visible = false; t.Dispose(); }
         foreach (var i in _icons) i.Dispose();
