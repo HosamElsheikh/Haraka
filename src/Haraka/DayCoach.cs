@@ -40,6 +40,28 @@ public static class Ramadan
         catch (ArgumentOutOfRangeException) { return false; }   // outside the calendar's range (before 1900 / after 2077)
     }
 
+    /// <summary>
+    /// A day you fast: Ramadan, a day you said "I'm fasting today", or Monday / Thursday if you fast those. Between Fajr
+    /// and Maghrib: no water reminders, fewer and lighter breaks, no end-of-day workout, no lunch reminder.
+    /// </summary>
+    public static bool IsFastDay(Settings s, DateTime day)
+    {
+        if (IsRamadan(day, s.Routine.RamadanMode)) return true;
+        string d = day.ToString("yyyy-MM-dd");
+        if (s.State.FastingDate == d) return true;
+        if (s.State.FastingDate == "-" + d) return false;   // "not fasting today" on a Monday / Thursday
+        return s.Routine.FastMonThu && day.DayOfWeek is DayOfWeek.Monday or DayOfWeek.Thursday;
+    }
+
+    /// <summary>Tray → Fasting mode → "I'm fasting today": switches today on or off (a Monday / Thursday too).</summary>
+    public static void ToggleToday(Settings s, DateTime day)
+    {
+        string d = day.ToString("yyyy-MM-dd");
+        bool on = IsFastDay(s, day);
+        s.State.FastingDate = "";
+        if (IsFastDay(s, day) != !on) s.State.FastingDate = on ? "-" + d : d;
+    }
+
     /// <summary>Between Fajr and Maghrib. Without prayer times (no location yet): roughly 4 AM to 6 PM.</summary>
     public static bool Fasting(DateTime now, PrayerDay? prayers) =>
         prayers is not null ? now >= prayers.Fajr && now < prayers.Maghrib : now.Hour >= 4 && now.Hour < 18;
@@ -219,7 +241,7 @@ public sealed class DayCoach : IFeature
         }
 
         // ----- Lunch, and a short walk after it -----
-        if (!m.Ramadan && _s.Workday.LunchMinutes >= 0 && !_lunchDone && _lunchAsks < 3 && nowMin >= _s.Workday.LunchMinutes && nowMin < _s.Workday.LunchMinutes + 120
+        if (!m.Ramadan && !m.Fasting && _s.Workday.LunchMinutes >= 0 && !_lunchDone && _lunchAsks < 3 && nowMin >= _s.Workday.LunchMinutes && nowMin < _s.Workday.LunchMinutes + 120
             && now >= _lunchNext && _attention.May(Priority.Important, m))
         {
             _lunchAsks++;
@@ -430,6 +452,33 @@ public sealed class DayCoach : IFeature
                 if (i.Tag is string md) i.Checked = md == _s.Routine.RamadanMode;
         };
 
+        // Fasting (outside Ramadan too: Monday / Thursday, the white days, making up a day...)
+        var fasting = new ToolStripMenuItem(L.T("Fasting mode"));
+        var fastToday = new ToolStripMenuItem(L.T("I'm fasting today"), null, (_, _) =>
+        {
+            Ramadan.ToggleToday(_s, DateTime.Now);
+            _s.Save();
+            Changed?.Invoke();
+        });
+        var fastMonThu = new ToolStripMenuItem(L.T("Every Monday and Thursday"), null, (_, _) =>
+        {
+            _s.Routine.FastMonThu = !_s.Routine.FastMonThu;
+            _s.Save();
+            Changed?.Invoke();
+        });
+        fasting.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            fastToday, fastMonThu, new ToolStripSeparator(),
+            MenuHelpers.Info(L.T("From Fajr to Maghrib: no water reminders, breaks half as often")),
+            MenuHelpers.Info(L.T("and light ones only, no end-of-day workout, no lunch reminder")),
+        });
+        fasting.DropDownOpening += (_, _) =>
+        {
+            fastToday.Checked = Ramadan.IsFastDay(_s, DateTime.Now);
+            fastToday.Enabled = !Ramadan.IsRamadan(DateTime.Now, _s.Routine.RamadanMode);   // in Ramadan it's on anyway
+            fastMonThu.Checked = _s.Routine.FastMonThu;
+        };
+
         // Calendar
         var calendar = new ToolStripMenuItem(L.T("Calendar (free/busy)"));
         var calStatus = MenuHelpers.Info();
@@ -477,7 +526,7 @@ public sealed class DayCoach : IFeature
             Toggle(L.T("Weekly desk check"), () => _s.Routine.DeskCheck, v => _s.Routine.DeskCheck = v),
             Toggle(L.T("End-of-day wrap-up"), () => _s.Routine.WrapUp, v => _s.Routine.WrapUp = v),
             new ToolStripSeparator(),
-            ramadan, calendar,
+            ramadan, fasting, calendar,
             new ToolStripSeparator(),
             closeDay,
         });

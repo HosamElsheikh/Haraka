@@ -64,7 +64,7 @@ public sealed class ProgressionTests : IDisposable
     {
         var s = new Settings();
         var antirot = Ladders.Get("antirot");
-        var available = Ladders.Available(antirot, Gear.None);
+        var available = Ladders.Available(antirot, Gear.Floor);
         Assert.DoesNotContain(available, a => a.Ex.Name == "Banded Pallof press");
 
         Ladders.SetLevel(antirot, s, available[^1].Index);
@@ -72,7 +72,7 @@ public sealed class ProgressionTests : IDisposable
         Assert.Contains("band", Ladders.Preview(antirot, s, Feel.ReallyEasy), StringComparison.OrdinalIgnoreCase);
 
         s.Training.Gear = Gear.Band;
-        Assert.Contains(Ladders.Available(antirot, s.Training.Gear), a => a.Ex.Name == "Banded Pallof press");
+        Assert.Contains(Ladders.Available(antirot, s.Training.Have), a => a.Ex.Name == "Banded Pallof press");
     }
 
     [Fact]
@@ -131,7 +131,39 @@ public sealed class ProgressionTests : IDisposable
             {
                 var plan = Planner.Plan(round, kind, new Settings { Training = { Gear = gear } });
                 Assert.True(plan.Count >= 2, $"{kind} round {round}: only {plan.Count} exercises");
-                Assert.All(plan, p => Assert.Equal(Gear.None, p.Ex.Needs & ~gear));
+                Assert.All(plan, p => Assert.Equal(Gear.None, p.Ex.Needs & ~(gear | Gear.Floor)));
             }
+    }
+
+    // ---------- office mode ----------
+
+    [Fact]
+    public void Every_floor_exercise_name_exists() =>
+        Assert.All(Exercises.FloorNames, n => Assert.NotNull(Ladders.Find(n)));
+
+    [Theory]
+    [MemberData(nameof(GearSets))]
+    public void Office_mode_never_puts_you_on_the_floor(Gear gear)
+    {
+        foreach (var kind in Enum.GetValues<BreakKind>())
+            for (int round = 0; round < 12; round++)
+            {
+                var plan = Planner.Plan(round, kind, new Settings { Training = { Gear = gear, Office = true } });
+                Assert.True(plan.Count >= 2, $"{kind} round {round}: only {plan.Count} exercises");
+                Assert.All(plan, p => Assert.False(p.Ex.Needs.HasFlag(Gear.Floor), $"{kind} round {round}: {p.Ex.Name}"));
+            }
+    }
+
+    [Fact]
+    public void Office_sets_dont_move_your_level()
+    {
+        var s = new Settings { Training = { Office = true } };
+        var push = Ladders.Get("pushup");
+        Assert.Equal("Knee push-ups", Ladders.Current(push, s, full: true)!.Value.Ex.Name);   // your level: on the floor
+        Assert.Equal("Incline push-ups", Cur(s, push));                                        // today, in the office: the desk
+        var plan = Enumerable.Range(0, 8).SelectMany(r => Planner.Plan(r, BreakKind.Finisher, s));
+        Assert.All(plan.Where(p => p.Ladder == push), p => Assert.False(p.Rate));             // so it isn't rated
+        s.Training.Office = false;
+        Assert.Equal("Knee push-ups", Cur(s, push));                                           // back home: same level
     }
 }

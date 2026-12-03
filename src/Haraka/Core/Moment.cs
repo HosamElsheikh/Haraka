@@ -15,7 +15,7 @@ public sealed record Moment(
     DateTime MeetingStarted,
     bool MeetingJustEnded,      // within a minute of hanging up
     bool Ramadan,
-    bool Fasting,               // Ramadan, between Fajr and Maghrib
+    bool Fasting,               // a fast day (Ramadan or fasting mode), between Fajr and Maghrib
     PrayerDay? Prayers,         // today's prayer times (null until your location is known)
     WeatherNow? Weather,
     bool BreakOpen,             // the exercise window is on screen

@@ -143,10 +143,10 @@ public static class Ladders
     }
 
     /// <summary>Your rung, clamped onto one you can do (nearest easier one, else the nearest harder one).</summary>
-    public static (int Index, Exercise Ex)? Current(Ladder l, Settings s)
+    public static (int Index, Exercise Ex)? Current(Ladder l, Settings s, bool full = false)
     {
         Settle(l, s, Today);
-        return Clamp(l, s.Training.Gear, State(l, s));
+        return Clamp(l, full ? s.Training.Full : s.Training.Have, State(l, s));
     }
 
     static (int Index, Exercise Ex)? Clamp(Ladder l, Gear have, LadderState st)
@@ -163,7 +163,7 @@ public static class Ladders
     {
         var cur = Current(l, s);
         if (cur is null) return null;
-        var av = Available(l, s.Training.Gear);
+        var av = Available(l, s.Training.Have);
         int pos = av.FindIndex(a => a.Index == cur.Value.Index);
         return pos > 0 ? av[pos - 1] : cur;
     }
@@ -173,7 +173,7 @@ public static class Ladders
     {
         var cur = Current(l, s);
         if (cur is null) return null;
-        var light = Available(l, s.Training.Gear).Where(a => a.Index <= cur.Value.Index && !a.Ex.Heavy).ToList();
+        var light = Available(l, s.Training.Have).Where(a => a.Index <= cur.Value.Index && !a.Ex.Heavy).ToList();
         return light.Count > 0 ? light[^1] : null;
     }
 
@@ -200,8 +200,8 @@ public static class Ladders
     }
 
     /// <summary>True when there is no harder rung you can do (top of the ladder, or the next one needs equipment).</summary>
-    public static bool AtCeiling(Ladder l, Settings s, int index) =>
-        !Available(l, s.Training.Gear).Any(a => a.Index > index);
+    public static bool AtCeiling(Ladder l, Settings s, int index, bool full = false) =>
+        !Available(l, full ? s.Training.Full : s.Training.Have).Any(a => a.Index > index);
 
     // ---------- ratings ----------
 
@@ -223,7 +223,7 @@ public static class Ladders
     {
         var st = State(l, s);
         if (st.Settled || st.Day.Length == 0 || st.Day == today || st.DayFeel < 0) return;
-        Apply(l, s.Training.Gear, st, (Feel)st.DayFeel, st.Day);
+        Apply(l, s.Training.Full, st, (Feel)st.DayFeel, st.Day);
         st.Settled = true;
     }
 
@@ -281,13 +281,13 @@ public static class Ladders
         // Simulate: record today's rating, then settle it as if tomorrow had come.
         if (st.Day == today && !st.Settled) st.DayFeel = Math.Max(st.DayFeel, (int)feel);
         else { st.Day = today; st.DayFeel = (int)feel; st.Settled = false; }
-        var before = Clamp(l, s.Training.Gear, st);
+        var before = Clamp(l, s.Training.Full, st);
         if (before is null) return "";
         int beforeDose = st.Dose;
         var after = st.Clone();
-        Apply(l, s.Training.Gear, after, (Feel)after.DayFeel, today);
-        var now = Clamp(l, s.Training.Gear, after)!.Value;
-        bool ceiling = AtCeiling(l, s, now.Index);
+        Apply(l, s.Training.Full, after, (Feel)after.DayFeel, today);
+        var now = Clamp(l, s.Training.Full, after)!.Value;
+        bool ceiling = AtCeiling(l, s, now.Index, full: true);
 
         if (now.Index > before.Value.Index) return L.F("Next time: {0} ↑", L.T(now.Ex.Name));
         if (now.Index < before.Value.Index) return L.F("Next time: easier, {0} ↓", L.T(now.Ex.Name));
@@ -299,7 +299,7 @@ public static class Ladders
 
         // Good day, no change yet.
         bool topDose = after.Dose >= l.Doses - 1;
-        if (topDose && ceiling) return MaxedOutHint(l, s.Training.Gear);
+        if (topDose && ceiling) return MaxedOutHint(l, s.Training.Full);
         int left = Math.Max(1, l.GoodDaysToAdvance - after.Good);
         if (topDose && after.Good >= l.GoodDaysToAdvance)
             return L.T("Ready for the next step: it unlocks in a day or two.");
@@ -332,7 +332,6 @@ public static class Planner
     const int WarmupPrep = 8;
     const int WarmupSeconds = 30;
 
-    static Exercise? Named(string name) => Ladders.Find(name);
     static string Today => Ladders.Today;
 
     static Planned Warm(Exercise e) => new(e, Prep: WarmupPrep, Seconds: WarmupSeconds);
@@ -358,8 +357,11 @@ public static class Planner
             }
         }
 
-        var cur = Ladders.Current(l, s)!.Value;
-        int dose = easier || step.Value.Index != cur.Index ? 0 : st.Dose;
+        // Office mode can put you on an easier rung than your level (nothing on the floor): fine for today, but it must
+        // not move your level, and it starts from the first dose.
+        var real = Ladders.Current(l, s, full: true);
+        if (real is null || real.Value.Index != step.Value.Index) rate = false;
+        int dose = easier || real is null || step.Value.Index != real.Value.Index ? 0 : st.Dose;
         bool ceiling = Ladders.AtCeiling(l, s, step.Value.Index);
         string target = easier ? (step.Value.Ex.Hold ? "an easy hold" : "about 10 easy reps") : Ladders.Target(l, step.Value.Ex, dose, ceiling);
         return new Planned(step.Value.Ex, l, step.Value.Index, l.StepNames.Length, rate,
@@ -385,7 +387,11 @@ public static class Planner
     /// </summary>
     public static List<Planned> Plan(int round, BreakKind kind, Settings s)
     {
-        var have = s.Training.Gear;
+        var have = s.Training.Have;
+        // Only what you can do today: your equipment, and nothing on the floor in office mode.
+        Exercise? Named(string name) => Ladders.Find(name) is Exercise e && (e.Needs & ~have) == 0 ? e : null;
+        // A core slot whose progression has nothing for today (office mode) gets a standing core move instead.
+        Planned? Core(Planned? p, string fallback = "Standing cross crunches") => p ?? (Named(fallback) is Exercise c ? new Planned(c) : null);
         var lowBack = OfCategory(Category.LowerBack, have);
         var hams = OfCategory(Category.Hamstring, have);
         var calves = OfCategory(Category.Calf, have);
@@ -411,7 +417,7 @@ public static class Planner
                 Add(Warm(Named(have.HasFlag(Gear.Band) ? "Shoulder band warm-up" : "Arm circles") ?? Named("W-to-Y raises")!));
                 Add(Warm(Named("Squat sky reaches")!));
                 if (Named("GMB wrist prep") is Exercise wrists) Add(Warm(wrists));
-                Add(Warm(Named("Dead bugs")!));
+                if ((Named("Dead bugs") ?? Named("Standing cross crunches")) is Exercise coreWarm) Add(Warm(coreWarm));
                 if (have.HasFlag(Gear.PullUpBar) && Named("Arch hangs") is Exercise arch) Add(Warm(arch));
                 if (have.HasFlag(Gear.DipBars) && Named("Support hold") is Exercise hold) Add(Warm(hold));
                 Add(FromLadder("squat", s, rate: false, easier: true));
@@ -429,8 +435,8 @@ public static class Planner
 
                 // Core: two of the Recommended Routine's core triplet plus sit-ups and leg raises, rotating.
                 string[] core = { "antiext", "ext", "antirot", "situp", "legraise" };
-                Add(FromLadder(core[round % core.Length], s));
-                Add(FromLadder(core[(round + 1) % core.Length], s));
+                Add(Core(FromLadder(core[round % core.Length], s)));
+                Add(Core(FromLadder(core[(round + 1) % core.Length], s), fallback: "Wall sit"));
 
                 // Cool-down: one stretch, alternating lower back / hamstrings.
                 Add(new Planned((round % 3) switch { 0 => Pick(lowBack, round / 3), 1 => Pick(hams, round / 3), _ => Pick(calves, round / 3) }));
@@ -456,9 +462,9 @@ public static class Planner
                 var coreOptions = new List<Func<Planned?>>
                 {
                     () => FromLadder("antiext", s), () => FromLadder("situp", s), () => FromLadder("ext", s),
-                    () => FromLadder("legraise", s), () => FromLadder("antirot", s), () => new Planned(Named("Dead bugs")!),
+                    () => FromLadder("legraise", s), () => FromLadder("antirot", s), () => Named("Dead bugs") is Exercise bugs ? new Planned(bugs) : null,
                 };
-                Add(coreOptions[round % coreOptions.Count]());
+                Add(Core(coreOptions[round % coreOptions.Count]()));
                 Add(BackOrCalf(round));
                 Add(new Planned(Pick(hams, round)));
                 break;

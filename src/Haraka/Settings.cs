@@ -33,6 +33,12 @@ public sealed class TrainingSettings
 {
     public Gear Gear { get; set; }
     public Dictionary<string, LadderState> Progress { get; set; } = new();   // progression ladder id → your level
+    public bool Office { get; set; }                    // office mode: standing / desk exercises only, nothing on the floor
+
+    /// <summary>What today's workouts can use: your equipment, plus the floor unless you're in office mode.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Gear Have => Gear | (Office ? Gear.None : Gear.Floor);
+    /// <summary>Your equipment and the floor: what your levels are measured against (office mode doesn't move them).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public Gear Full => Gear | Gear.Floor;
 }
 
 public sealed class WaterSettings
@@ -88,6 +94,7 @@ public sealed class RoutineSettings
     public bool DeskCheck { get; set; } = true;         // weekly desk / posture check
     public bool WrapUp { get; set; } = true;            // end-of-day wrap-up and "still working?" nudges
     public string RamadanMode { get; set; } = "Auto";   // Auto (Umm al-Qura calendar) / On / Off
+    public bool FastMonThu { get; set; }                // fasting mode every Monday and Thursday
     public string CalendarUrl { get; set; } = "";       // published free/busy ICS link ("" = none). Private: never exported.
 }
 
@@ -113,6 +120,7 @@ public sealed class AppState
     public string AzkarEveningDate { get; set; } = "";
     public string DeskCheckWeek { get; set; } = "";     // ISO week the last desk check was done (yyyy-Www)
     public string DayClosedDate { get; set; } = "";     // "Done for today" pressed on this day
+    public string FastingDate { get; set; } = "";       // "I'm fasting today" on this day ("-" + day = not fasting that Monday / Thursday)
     public double SitLeftSeconds { get; set; } = -1;    // the sit timer when Haraka last exited (-1 = none), so a restart carries on
     public DateTime SitSavedUtc { get; set; }
 }

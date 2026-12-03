@@ -12,6 +12,7 @@ public enum Gear
     AbWheel = 1 << 4,     // ab roller
     FootAnchor = 1 << 5,  // something solid to hook your heels under (heavy sofa/bed, Nordic strap)
     Table = 1 << 6,       // a sturdy table or high bench you can lie over (reverse hyperextensions)
+    Floor = 1 << 7,       // room to lie, kneel or put your hands on the floor: always there except in office mode (not in My equipment)
 }
 
 public static class GearInfo

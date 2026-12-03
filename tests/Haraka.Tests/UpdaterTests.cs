@@ -71,3 +71,38 @@ public sealed class UpdaterTests
         Assert.Equal(TimeSpan.FromMinutes(s.Breaks.SitMinutes), coach.Remaining);
     }
 }
+
+public sealed class FastingTests
+{
+    static readonly DateTime Monday = new(2026, 12, 7, 10, 0, 0), Tuesday = new(2026, 12, 8, 10, 0, 0);
+    static Settings NotRamadan() => new() { Routine = { RamadanMode = "Off" } };
+
+    [Fact]
+    public void Fasting_today_is_just_for_today()
+    {
+        var s = NotRamadan();
+        Assert.False(Ramadan.IsFastDay(s, Tuesday));
+        Ramadan.ToggleToday(s, Tuesday);
+        Assert.True(Ramadan.IsFastDay(s, Tuesday));
+        Assert.False(Ramadan.IsFastDay(s, Tuesday.AddDays(1)));
+        Ramadan.ToggleToday(s, Tuesday);
+        Assert.False(Ramadan.IsFastDay(s, Tuesday));
+    }
+
+    [Fact]
+    public void Mondays_and_thursdays_and_skipping_one()
+    {
+        var s = NotRamadan();
+        s.Routine.FastMonThu = true;
+        Assert.True(Ramadan.IsFastDay(s, Monday));
+        Assert.True(Ramadan.IsFastDay(s, Monday.AddDays(3)));   // Thursday
+        Assert.False(Ramadan.IsFastDay(s, Tuesday));
+        Ramadan.ToggleToday(s, Monday);                           // not fasting this Monday
+        Assert.False(Ramadan.IsFastDay(s, Monday));
+        Assert.True(Ramadan.IsFastDay(s, Monday.AddDays(7)));    // next Monday it's on again
+    }
+
+    [Fact]
+    public void Ramadan_is_always_a_fast_day() =>
+        Assert.True(Ramadan.IsFastDay(new Settings { Routine = { RamadanMode = "On" } }, Tuesday));
+}

@@ -131,8 +131,21 @@ public static class Exercises
             foreach (var f in t.GetFields(flags).Where(f => f.FieldType == typeof(Exercise)).OrderBy(f => f.MetadataToken))
                 if (f.GetValue(null) is Exercise e && !list.Contains(e))
                     list.Add(e);
-        return list;
+        // Exercises done lying, kneeling or with your hands on the floor: left out in office mode.
+        return list.Select(e => FloorNames.Contains(e.Name) ? e with { Needs = e.Needs | Gear.Floor } : e).ToList();
     }
+
+    /// <summary>Lying, kneeling or hands on the floor (office mode leaves these out). Every name must exist (tests).</summary>
+    internal static readonly HashSet<string> FloorNames = new()
+    {
+        "Sit-ups", "Crunches", "Overhead sit-ups", "V-ups",
+        "Plank", "Long-lever plank", "Side plank (knees)", "Side plank", "Kneeling ab wheel rollouts",
+        "Dead bugs", "Bent-knee leg lifts", "Lying leg raises", "Flutter kicks", "Arch body hold", "Prone leg lifts",
+        "Cobra stretch", "Cat-cow", "Child's pose", "Knee-to-chest", "Glute bridge", "Bird dog",
+        "Lying hamstring stretch", "Downward dog", "GMB wrist prep",
+        "Knee push-ups", "Push-ups", "Decline push-ups",
+        "Banded Nordic curl negatives", "Banded Nordic curls", "Nordic curl negatives", "Nordic curls",
+    };
 
     // ---------- the list ----------
 
@@ -226,6 +239,15 @@ public static class Exercises
             Category.Warmup,
             t => { var v = Wave(t, 2.2f);
                    return Pose.Standing with { Heel = 16 * v, LHip = 4, RHip = 4, LKnee = 4, RKnee = 4 }; }, seconds: 45),
+
+        Front("Standing cross crunches",
+            "Stand tall, hands lightly behind your head, elbows wide. Bring one knee up and across while you twist to touch " +
+            "it with the opposite elbow, then switch. Brace your belly and keep it slow and controlled. Core work for the office.",
+            Category.Core,
+            t => { var s = Sine(t, 2.4f);
+                   float l = MathF.Max(0, s), r = MathF.Max(0, -s);
+                   return Pose.Standing with { LLift = l, RLift = r, LShoulder = 135, RShoulder = 135, LElbow = 120, RElbow = 120,
+                                               Lean = 10 * (l - r) }; }, seconds: 45),
 
         // ===== Core =====
         Side("Sit-ups",

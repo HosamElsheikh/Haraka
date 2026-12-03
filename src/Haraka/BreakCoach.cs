@@ -72,7 +72,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
 
     public void ResetSitTimer()
     {
-        _remaining = TimeSpan.FromMinutes(_s.Breaks.SitMinutes);
+        _remaining = TimeSpan.FromMinutes(_s.Breaks.SitMinutes * (_fastingNow ? 2 : 1));   // fasting: half as many breaks
         _warned = false;
         _lastTick = DateTime.UtcNow;
     }
@@ -101,6 +101,14 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         var elapsed = nowUtc - _lastTick;
         _lastTick = nowUtc;
         _ramadanNow = m.Ramadan;
+        if (m.Fasting != _fastingNow)
+        {
+            // Fasting (Fajr to Maghrib): breaks come half as often. Started → the current wait grows by one interval;
+            // iftar → it's back to a normal interval at most.
+            _fastingNow = m.Fasting;
+            var normal = TimeSpan.FromMinutes(_s.Breaks.SitMinutes);
+            _remaining = _fastingNow ? _remaining + normal : (_remaining > normal ? normal : _remaining);
+        }
         var awayThreshold = TimeSpan.FromMinutes(_s.Breaks.AwayResetMinutes);
         if (elapsed >= awayThreshold) _away = true;   // the PC slept that long (waking it may already count as input)
 
@@ -124,7 +132,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         }
 
         // The end-of-day workout has a fixed time (30 min before you finish), whatever the sit timer says.
-        if (FinisherDue(m.Now, m.Ramadan) && m.AtDesk)
+        if (FinisherDue(m.Now, m.Ramadan || m.Fasting) && m.AtDesk)   // fasting: no end-of-day workout
         {
             Due(BreakKind.Finisher, m);
             if (_break != null) return;
@@ -218,7 +226,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         Changed?.Invoke();
     }
 
-    bool _ramadanNow;
+    bool _ramadanNow, _fastingNow;
 
     /// <summary>
     /// Strength peaks in the late afternoon, so the last ~90 minutes of the workday get strength breaks; the rest of the
@@ -226,7 +234,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     /// </summary>
     BreakKind KindForNow()
     {
-        if (_ramadanNow) return BreakKind.Day;
+        if (_ramadanNow || _fastingNow) return BreakKind.Day;   // fasting: light breaks only
         int now = DateTime.Now.Hour * 60 + DateTime.Now.Minute, end = _s.Workday.EndMinutes;
         // The first break of the morning gets the heart rate up, to shake off the sleep.
         if (BreaksToday == 0 && DateTime.Now.Hour < 12) return BreakKind.WakeUp;
@@ -323,6 +331,17 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         menu.Add(MenuBuilder.Actions, new ToolStripMenuItem(L.T("Start the end-of-day workout now"), null, (_, _) => Start(BreakKind.Finisher)));
         menu.Add(MenuBuilder.Levels, LevelsMenu());
         menu.Add(MenuBuilder.Gear, GearMenu());
+        // Office mode: standing and desk exercises only (jumping is fine), nothing lying, kneeling or hands on the floor.
+        var office = new ToolStripMenuItem(L.T("Office mode (nothing on the floor)")) { Checked = _s.Training.Office,
+            ToolTipText = L.T("Standing and desk exercises only: no lying, kneeling or hands on the floor. Your levels stay as they are.") };
+        office.Click += (_, _) =>
+        {
+            _s.Training.Office = !_s.Training.Office;
+            office.Checked = _s.Training.Office;
+            _s.Save();
+            Changed?.Invoke();
+        };
+        menu.Add(MenuBuilder.Gear, office);
         string Minutes(int v, int recommended) => v == recommended ? L.F("{0} min (recommended)", v) : L.F("{0} min", v);
         menu.Add(MenuBuilder.Timing, MenuHelpers.Choice(L.T("Sit interval"), new[] { 25, 30, 45, 60 }, v => Minutes(v, 30),
             () => _s.Breaks.SitMinutes, v => { _s.Breaks.SitMinutes = v; _s.Save(); ResetSitTimer(); Changed?.Invoke(); }));
@@ -343,18 +362,18 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
             levels.DropDownItems.Clear();
             foreach (var l in Ladders.All)
             {
-                var cur = Ladders.Current(l, _s);
+                var cur = Ladders.Current(l, _s, full: true);   // your real level (office mode doesn't change it)
                 if (cur is null) continue;   // needs equipment you haven't ticked
                 var st = Ladders.State(l, _s);
-                string target = Ladders.Target(l, cur.Value.Ex, st.Dose, Ladders.AtCeiling(l, _s, cur.Value.Index));
+                string target = Ladders.Target(l, cur.Value.Ex, st.Dose, Ladders.AtCeiling(l, _s, cur.Value.Index, full: true));
                 var item = new ToolStripMenuItem($"{L.T(l.Family)}: {L.T(cur.Value.Ex.Name)}" + (target.Length > 0 ? $" · {target}" : ""));
-                foreach (var (index, ex) in Ladders.Available(l, _s.Training.Gear))
+                foreach (var (index, ex) in Ladders.Available(l, _s.Training.Full))
                 {
                     var rung = new ToolStripMenuItem($"{index + 1}. {L.T(ex.Name)}") { Checked = index == cur.Value.Index };
                     rung.Click += (_, _) => { Ladders.SetLevel(l, _s, index); _s.Save(); };
                     item.DropDownItems.Add(rung);
                 }
-                var locked = l.StepNames.Select((n, i) => (n, i)).Where(x => Ladders.Find(x.n) is Exercise e && (e.Needs & ~_s.Training.Gear) != 0).ToList();
+                var locked = l.StepNames.Select((n, i) => (n, i)).Where(x => Ladders.Find(x.n) is Exercise e && (e.Needs & ~_s.Training.Full) != 0).ToList();
                 if (locked.Count > 0)
                 {
                     item.DropDownItems.Add(new ToolStripSeparator());

@@ -184,10 +184,11 @@ public sealed class TrayApp : ApplicationContext
         bool meeting = Meetings.InMeeting;
         bool inGame = _games.Update(now, Games.Running, inCall: meeting);   // the break / azkar step aside for a game or a call
         // Cards wait for a break that's about to start (e.g. the 4 PM workout): they come after it.
-        bool breakSoon = !paused && workday && !closed && !inGame && _breaks.DueSoon(now, ramadan);
+        bool fasting = Ramadan.IsFastDay(_s, now) && Ramadan.Fasting(now, prayers);   // Ramadan or fasting mode, Fajr to Maghrib
+        bool breakSoon = !paused && workday && !closed && !inGame && _breaks.DueSoon(now, ramadan || fasting);
 
         var m = new Moment(now, Idle.Get(), workday, closed, paused, meeting, Meetings.CameraOn, Meetings.Started, Meetings.JustEnded,
-            ramadan, ramadan && Ramadan.Fasting(now, prayers), prayers, _water.Weather, _breaks.IsOpen, breakSoon, inGame);
+            ramadan, fasting, prayers, _water.Weather, _breaks.IsOpen, breakSoon, inGame);
         _last = m;
 
         _calendar.Tick();
