@@ -337,6 +337,7 @@ public sealed class WaterCoach : IFeature
         root.DropDownItems.AddRange(new ToolStripItem[]
         {
             info, weather, new ToolStripSeparator(), drank, drankHalf, now, new ToolStripSeparator(), on, sound, goal, city,
+            new ToolStripSeparator(), FastingMenu(),
             new ToolStripSeparator(), MenuHelpers.Info(WeatherService.Credits),
         });
         int[] fromTimes = { 6 * 60, 7 * 60, 8 * 60, 9 * 60, 10 * 60, 11 * 60, 12 * 60 };
@@ -355,6 +356,40 @@ public sealed class WaterCoach : IFeature
             on.Checked = _s.Water.Enabled;
             sound.Checked = _s.Water.Sound;
         };
+    }
+
+    /// <summary>
+    /// Fasting mode (outside Ramadan too: Monday / Thursday, the white days, making up a day...). In the water menu
+    /// because it's mostly about water; it also makes the breaks fewer and lighter (see Ramadan.IsFastDay).
+    /// </summary>
+    ToolStripMenuItem FastingMenu()
+    {
+        var fasting = new ToolStripMenuItem(L.T("Fasting mode"));
+        var fastToday = new ToolStripMenuItem(L.T("I'm fasting today"), null, (_, _) =>
+        {
+            Ramadan.ToggleToday(_s, DateTime.Now);
+            _s.Save();
+            Changed?.Invoke();
+        });
+        var fastMonThu = new ToolStripMenuItem(L.T("Every Monday and Thursday"), null, (_, _) =>
+        {
+            _s.Routine.FastMonThu = !_s.Routine.FastMonThu;
+            _s.Save();
+            Changed?.Invoke();
+        });
+        fasting.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            fastToday, fastMonThu, new ToolStripSeparator(),
+            MenuHelpers.Info(L.T("From Fajr to Maghrib: no water reminders, breaks half as often")),
+            MenuHelpers.Info(L.T("and light ones only, no end-of-day workout, no lunch reminder")),
+        });
+        fasting.DropDownOpening += (_, _) =>
+        {
+            fastToday.Checked = Ramadan.IsFastDay(_s, DateTime.Now);
+            fastToday.Enabled = !Ramadan.IsRamadan(DateTime.Now, _s.Routine.RamadanMode);   // in Ramadan it's on anyway
+            fastMonThu.Checked = _s.Routine.FastMonThu;
+        };
+        return fasting;
     }
 }
 

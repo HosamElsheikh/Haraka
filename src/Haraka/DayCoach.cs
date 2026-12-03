@@ -452,33 +452,6 @@ public sealed class DayCoach : IFeature
                 if (i.Tag is string md) i.Checked = md == _s.Routine.RamadanMode;
         };
 
-        // Fasting (outside Ramadan too: Monday / Thursday, the white days, making up a day...)
-        var fasting = new ToolStripMenuItem(L.T("Fasting mode"));
-        var fastToday = new ToolStripMenuItem(L.T("I'm fasting today"), null, (_, _) =>
-        {
-            Ramadan.ToggleToday(_s, DateTime.Now);
-            _s.Save();
-            Changed?.Invoke();
-        });
-        var fastMonThu = new ToolStripMenuItem(L.T("Every Monday and Thursday"), null, (_, _) =>
-        {
-            _s.Routine.FastMonThu = !_s.Routine.FastMonThu;
-            _s.Save();
-            Changed?.Invoke();
-        });
-        fasting.DropDownItems.AddRange(new ToolStripItem[]
-        {
-            fastToday, fastMonThu, new ToolStripSeparator(),
-            MenuHelpers.Info(L.T("From Fajr to Maghrib: no water reminders, breaks half as often")),
-            MenuHelpers.Info(L.T("and light ones only, no end-of-day workout, no lunch reminder")),
-        });
-        fasting.DropDownOpening += (_, _) =>
-        {
-            fastToday.Checked = Ramadan.IsFastDay(_s, DateTime.Now);
-            fastToday.Enabled = !Ramadan.IsRamadan(DateTime.Now, _s.Routine.RamadanMode);   // in Ramadan it's on anyway
-            fastMonThu.Checked = _s.Routine.FastMonThu;
-        };
-
         // Calendar
         var calendar = new ToolStripMenuItem(L.T("Calendar (free/busy)"));
         var calStatus = MenuHelpers.Info();
@@ -526,7 +499,7 @@ public sealed class DayCoach : IFeature
             Toggle(L.T("Weekly desk check"), () => _s.Routine.DeskCheck, v => _s.Routine.DeskCheck = v),
             Toggle(L.T("End-of-day wrap-up"), () => _s.Routine.WrapUp, v => _s.Routine.WrapUp = v),
             new ToolStripSeparator(),
-            ramadan, fasting, calendar,
+            ramadan, calendar,
             new ToolStripSeparator(),
             closeDay,
         });
