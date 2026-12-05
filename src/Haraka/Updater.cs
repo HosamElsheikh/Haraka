@@ -25,7 +25,7 @@ public sealed class Updater
     static readonly HttpClient Http = CreateClient();
     static HttpClient CreateClient()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Haraka-updater", Current.ToString()));
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return http;

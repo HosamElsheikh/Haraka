@@ -14,8 +14,8 @@ $count = git -C $root rev-list --count HEAD 2>$null
 $version = if ($LASTEXITCODE -eq 0 -and $count) { "1.0.$($count.Trim())" } else { '1.0.0' }
 
 Write-Host "Building Haraka $version..." -ForegroundColor Cyan
-dotnet publish (Join-Path $root 'src\Haraka\Haraka.csproj') -c Release -r win-x64 --self-contained false `
-    -p:PublishSingleFile=true -p:Version=$version -o $out --nologo -v quiet
+dotnet publish (Join-Path $root 'src\Haraka\Haraka.csproj') -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=$version -o $out --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw "The build failed (dotnet publish exit code $LASTEXITCODE)." }
 Write-Host "Built $(Join-Path $out 'Haraka.exe')" -ForegroundColor Green
 if ($NoInstall) { return }

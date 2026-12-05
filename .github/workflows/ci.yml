@@ -31,7 +31,7 @@ jobs:
         run: dotnet test Haraka.sln -c Release --no-build --logger "trx;LogFileName=results.trx"
 
       - name: Publish the exe
-        run: dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=${{ steps.version.outputs.number }} -o publish
+        run: dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:Version=${{ steps.version.outputs.number }} -o publish
 
       # Optional code signing: add the repository secrets SIGNING_CERT_PFX_BASE64 (a .pfx, base64) and
       # SIGNING_CERT_PASSWORD. Once releases are signed, installed copies only accept updates signed with the same

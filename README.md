@@ -35,13 +35,14 @@ copies keep updating as before.
 Quickest: double-click **`Publish.cmd`** (next to `Haraka.sln`). It builds the exe, stops the running Haraka, copies
 the new one to `%LOCALAPPDATA%\Haraka` and starts it; your settings and history stay as they are. By hand:
 
-    dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+    dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
 
 Copy `publish\Haraka.exe` somewhere permanent (e.g. `%LOCALAPPDATA%\Haraka\`), then run it once.
 On first run it registers itself to start with Windows (HKCU Run key, no admin needed).
 If you move the exe later, toggle "Start with Windows" off and on from the tray menu.
 
-Want no .NET runtime dependency? Use `--self-contained true` instead (bigger exe, ~150 MB unpacked).
+The exe is self-contained: it carries its own .NET, so nothing needs to be installed and removing a .NET runtime can't break it.
+The installed copy in `%LOCALAPPDATA%\Haraka` also takes over the start-with-Windows entry, so the copy that updates itself is the one that starts.
 
 Tests: `dotnet test Haraka.sln`. Besides unit tests, `DaySimulatorTests` run whole days second by second on the real
 engine with a fake clock and fake calls, games and screen sharing (cards never reach the screen, no sound plays). GitHub Actions (`.github/workflows/ci.yml`) builds, tests and publishes the exe on
