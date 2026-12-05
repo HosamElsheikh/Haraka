@@ -40,7 +40,7 @@ public sealed class UpdaterTests
     [Fact]
     public void Only_the_installed_copy_updates_itself() => Assert.Null(Updater.InstalledExe);   // tests run from the build folder
 
-    static BreakCoach Breaks(Settings s) => new(s, new Attention(), new CalendarFeed(s), _ => false, (_, _) => { });
+    static BreakCoach Breaks(Settings s) => new(s, new Attention { Headless = true }, new CalendarFeed(() => ""), _ => false);
 
     [Fact]
     public void After_a_restart_the_sit_timer_carries_on()

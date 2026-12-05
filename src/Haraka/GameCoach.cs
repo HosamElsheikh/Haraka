@@ -1,41 +1,4 @@
-using System.Diagnostics;
-
 namespace Haraka;
-
-/// <summary>
-/// Is a game running? League of Legends runs its matches in their own process ("League of Legends.exe", from the
-/// loading screen to the end of the game) while the Riot client stays open between games, so that process is the
-/// signal: running = in a game. Checked every few seconds, not every tick.
-/// </summary>
-public static class Games
-{
-    /// <summary>Process names (without .exe) that mean "a game is on".</summary>
-    public static readonly string[] Processes = { "League of Legends" };
-
-    /// <summary>Replaceable for tests.</summary>
-    internal static Func<bool> Probe = () => Processes.Any(name =>
-    {
-        var found = Process.GetProcessesByName(name);
-        foreach (var p in found) p.Dispose();
-        return found.Length > 0;
-    });
-
-    static DateTime _checked = DateTime.MinValue;
-    static bool _running;
-
-    public static bool Running
-    {
-        get
-        {
-            if (DateTime.UtcNow - _checked >= TimeSpan.FromSeconds(3))
-            {
-                _checked = DateTime.UtcNow;
-                try { _running = Probe(); } catch { _running = false; }
-            }
-            return _running;
-        }
-    }
-}
 
 /// <summary>
 /// Turns "is the game process running" samples into games: when one started, and when one really ended. The game
@@ -70,12 +33,12 @@ public sealed class GameWatch
 }
 
 /// <summary>
-/// After every game of League of Legends: a stretch break (back, neck, wrists, hips and a short set) in the break
+/// After every game (League of Legends by default, any game you list, any full-screen game): a stretch break (back, neck, wrists, hips and a short set) in the break
 /// window, but never during a game. While a game runs nothing pops up at all; the athan plays short and quiet.
 /// </summary>
 public sealed class GameCoach : IFeature
 {
-    readonly Settings _s;
+    readonly IGameSettings _s;
     readonly Attention _attention;
     readonly IBreaks _breaks;
     readonly GameWatch _watch = new();
@@ -87,14 +50,14 @@ public sealed class GameCoach : IFeature
     public event Action? Changed;
 
     /// <param name="pausable">Windows that step aside during a game and come back after it (the break, the azkar reader).</param>
-    public GameCoach(Settings s, Attention attention, IBreaks breaks, params IPausable[] pausable)
+    public GameCoach(IGameSettings s, Attention attention, IBreaks breaks, params IPausable[] pausable)
     {
         _s = s; _attention = attention; _breaks = breaks; _pausable = pausable;
         _breaks.Ended += o =>
         {
             if (o.Kind != BreakKind.Game || o.Result != BreakResult.Snoozed) return;
             _pending = true;   // snoozed: ask again in a few minutes (still never during a game)
-            _notBefore = DateTime.Now.AddMinutes(_s.Breaks.SnoozeMinutes);
+            _notBefore = Clock.Now.AddMinutes(_s.Breaks.SnoozeMinutes);
         };
     }
 
@@ -158,8 +121,8 @@ public sealed class GameCoach : IFeature
         var root = menu.Submenu("games", L.T("After games"), MenuBuilder.Games);
         var state = MenuHelpers.Info();
         root.DropDownOpening += (_, _) => state.Text = _watch.InGame
-            ? L.T("League of Legends: in a game, everything waits")
-            : L.T("League of Legends: not in a game");
+            ? L.T("In a game: everything waits")
+            : L.F("Not in a game · watching: {0}", Watching);
         root.DropDownItems.Add(state);
         root.DropDownItems.Add(new ToolStripSeparator());
         root.DropDownItems.Add(MenuHelpers.Toggle(L.T("Stretch break after each game"),
@@ -174,6 +137,9 @@ public sealed class GameCoach : IFeature
     }
 
     public string? Status(Moment m) => m.InGame ? L.T("in a game") : null;
+
+    /// <summary>"League of Legends, any full-screen game".</summary>
+    string Watching => string.Join(", ", _s.Games.Processes.Concat(_s.Games.FullScreen ? new[] { L.T("any full-screen game") } : Array.Empty<string>()));
 
     public void Close() { }
 }

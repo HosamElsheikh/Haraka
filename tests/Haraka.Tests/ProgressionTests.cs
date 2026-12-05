@@ -3,12 +3,13 @@ namespace Haraka.Tests;
 /// <summary>The "how did it feel?" rules: slow to go up, quick to come down, one rating per day.</summary>
 public sealed class ProgressionTests : IDisposable
 {
-    DateTime _now = new(2030, 1, 7, 15, 0, 0);
+    readonly FakeClock _clock = new(new DateTime(2030, 1, 7, 15, 0, 0));
+    readonly IDisposable _using;
 
-    public ProgressionTests() => Ladders.Clock = () => _now;
-    public void Dispose() => Ladders.Clock = () => DateTime.Now;
+    public ProgressionTests() => _using = Clock.Use(_clock);
+    public void Dispose() => _using.Dispose();
 
-    void NextDay() => _now = _now.AddDays(1);
+    void NextDay() => _clock.Advance(TimeSpan.FromDays(1));
     static string Cur(Settings s, Ladder l) => Ladders.Current(l, s)!.Value.Ex.Name;
     static int Dose(Settings s, Ladder l) { Ladders.Current(l, s); return Ladders.State(l, s).Dose; }
 

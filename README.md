@@ -3,7 +3,11 @@
 A tiny Windows tray app for people who work from home, so a workday isn't eight hours in the chair: short guided
 movement breaks every 30 minutes (an animated stick figure shows each move), a stronger workout at the end of the day
 built on r/bodyweightfitness's **Recommended Routine**, progressions that follow how hard things feel, weather-aware
-drink-water reminders, prayer times with the athan, morning and evening azkar, and a daily routine around Teams meetings.
+drink-water reminders, prayer times with the athan, morning and evening azkar, a daily Quran reading and the sunnah
+prayers, and a daily routine around calls, screen sharing and games.
+
+Every card Haraka shows (the athan, azkar, water, a stand-up, an app message) goes away by itself after a minute or so
+if you don't answer it; nothing piles up in Windows' notification centre.
 
 Haraka was called StandUp before. On its first start it copies your settings, history and athan recording from
 `%APPDATA%\StandUp` to `%APPDATA%\Haraka`, and moves the start-with-Windows entry to the new name.
@@ -16,7 +20,17 @@ day (or tray → Haraka → Check for updates), downloads it, checks its SHA-256
 break, azkar, call, game, athan or card on screen. It restarts in a second and keeps your settings, history and the
 sit timer.
 
-## Build (needs the .NET 8 SDK on Windows)
+Two safety nets: the new copy has to say it's alive within 30 seconds (it can't if, say, the .NET runtime it needs is
+missing), or the old copy puts itself back and carries on; and if the new version crashes in its first 10 minutes, the
+crash handler restores the previous exe and starts it. Either way that version is never installed again on this PC
+(`skip-version.txt` next to the exe), and a small card says "Update undone".
+
+**Code signing (optional).** Add two repository secrets, `SIGNING_CERT_PFX_BASE64` (your code-signing .pfx, base64:
+`[Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pfx"))`) and `SIGNING_CERT_PASSWORD`, and CI signs every
+release with an RFC 3161 timestamp. A signed copy only installs updates signed with the same certificate; unsigned
+copies keep updating as before.
+
+## Build (needs the .NET 10 SDK on Windows)
 
 Quickest: double-click **`Publish.cmd`** (next to `Haraka.sln`). It builds the exe, stops the running Haraka, copies
 the new one to `%LOCALAPPDATA%\Haraka` and starts it; your settings and history stay as they are. By hand:
@@ -29,12 +43,13 @@ If you move the exe later, toggle "Start with Windows" off and on from the tray 
 
 Want no .NET runtime dependency? Use `--self-contained true` instead (bigger exe, ~150 MB unpacked).
 
-Tests: `dotnet test Haraka.sln`. GitHub Actions (`.github/workflows/ci.yml`) builds, tests and publishes the exe on
+Tests: `dotnet test Haraka.sln`. Besides unit tests, `DaySimulatorTests` run whole days second by second on the real
+engine with a fake clock and fake calls, games and screen sharing (cards never reach the screen, no sound plays). GitHub Actions (`.github/workflows/ci.yml`) builds, tests and publishes the exe on
 every push and pull request; the exe is attached to each run as an artifact.
 
 ## Language
 
-Tray menu → **Haraka → Language**: Automatic (follows Windows' display language), English or العربية. Haraka restarts in the
+Settings → **App → Language** (or tray menu → **Haraka → Language**): Automatic (follows Windows' display language), English or العربية. Haraka restarts in the
 new language. Arabic lays the windows and menus out right to left.
 
 Every text the app shows goes through `L.T("…")` / `L.F("…", values)` with the English as the key, and
@@ -44,8 +59,15 @@ To add a language: a `Lang/xx.json`, an `EmbeddedResource` line in the csproj an
 
 ## Settings
 
+Tray menu → **Haraka → Settings…** opens one window with a page per feature: **Features** (a master switch for each:
+exercise breaks, daily routine, water, athan, azkar, Quran and sunnah, after-game breaks), **Workday**, **Breaks** (and
+your equipment), **Water**, **Prayer** (with Quran and sunnah), **Calls and games**, and **App** (sound, language, start
+with Windows). Changes apply at once. A feature switched off shows no cards, and its tray icon goes away when nothing
+on it is on. The first start opens a short setup instead (your hours, your equipment, what you want, your city);
+**Run the setup again** is on the App page.
+
 `%APPDATA%\Haraka\settings.json`, grouped by feature (Breaks, Workday, Training, Water, Location, Prayers, Azkar,
-Routine, Games, App, State) and versioned. Older flat files are upgraded on start, with the original kept as
+Faith, Routine, Games, Detect, App, State) and versioned. Older flat files are upgraded on start, with the original kept as
 `settings.json.v2.bak`. Tray menu → **Haraka → Share settings** exports your preferences to a file a friend can import; the
 export never includes your location, calendar link, athan file, levels or history, and importing keeps yours.
 
@@ -59,15 +81,16 @@ export never includes your location, calendar link, athan file, levels or histor
 - Buttons use three colours everywhere: **mint** for the way forward (Next, Done, Save), at the end of the row
   (right in English, left in Arabic); **periwinkle** for "not now" (Snooze, Back, Later); **red** for leaving
   without finishing (Skip break, Close, Cancel, Not today).
-- 1-minute heads-up balloon before each break.
+- 1-minute heads-up card before each break (it goes when the break starts).
 - The break window stays on top but does **not** steal keyboard focus, so you can't
   accidentally dismiss it by pressing Enter mid-sentence.
 - A short time away, locked or asleep still counts as sitting. Away for 30+ minutes (no keyboard/mouse, or the PC
   asleep) counts as a break: the sit timer starts over when you're back.
-- A Teams call hides the azkar reader and a break you're in the middle of; they come back where you left off right
+- A call hides the azkar reader and a break you're in the middle of; they come back where you left off right
   after you hang up.
 - Snooze 5 min (twice in a row max), Skip, or "Pause for 1 hour" for meetings.
-- **Microsoft Teams meetings**: no exercise window while you're in one (see [Meetings](#meetings)).
+- **Calls** (any app, or Teams only): no exercise window while you're in one (see [Meetings](#meetings)).
+- **Presenting or sharing your screen**: nothing pops up at all (see [Meetings](#meetings)).
 - Exercises that work one side at a time (stretches, bird dog, side planks...) give you a **6-second switch pause**
   between the sides: a "Switch sides" screen with a countdown, the figure already in the other-side position, and a chime.
 - Settings live in `%APPDATA%\Haraka\settings.json`.
@@ -135,26 +158,33 @@ Nordic curls cause heavy soreness, so they only appear in the end-of-day workout
 
 ## Meetings
 
-While you're in a Microsoft Teams call or meeting, Haraka never opens the exercise window. When a break is due you get
+While you're in a call, Haraka never opens the exercise window. When a break is due you get
 a small **"Stand up for a minute"** card in the corner instead (like the water reminder, no sound; Done / Later). The
 real break waits until the meeting is over, plus a minute to hang up. The 1-minute balloon is skipped, the water card
 loses its sound, the athan plays quietly and only its opening "الله أكبر الله أكبر", and azkar wait. Not typing during a meeting doesn't count as being away.
 "Take a break now" in the tray menu still works whenever you ask for it.
 
 How it knows: Windows records which apps are using the microphone and camera (the data behind the privacy indicator).
-Teams (new Teams `ms-teams.exe`, or classic Teams) holds the microphone for the whole call, even while you're muted.
-So "Teams is running and is using the microphone or camera" means a meeting. Nothing leaves the PC and no Teams sign-in is
-needed. Limits: a meeting where you never join audio and have no camera (e.g. a view-only webinar) isn't detected; use
+Call apps (Teams, Zoom, Google Meet in a browser, Slack, Discord, WhatsApp…) hold the microphone for the whole call, even
+while you're muted. So "an app that is running is using the microphone or camera" means a call; Settings → **Calls and
+games → A call is** narrows it to Microsoft Teams only. Nothing leaves the PC and no sign-in is needed. Limits: a meeting where you never join audio and have no camera (e.g. a view-only webinar) isn't detected; use
 "Pause for 1 hour" then. Check it yourself: `Haraka.exe --meeting-check out.txt` while in a call.
+
+**Presenting.** While you present or share your screen, nothing appears at all, as in a game: no cards, no break window;
+the athan plays its short, quiet version. Haraka counts as presenting: an app in full screen or Windows' presentation
+mode (PowerPoint slide show, a full-screen video call), and the sharing bars of Teams, Zoom, Meet and browsers
+("You're sharing your screen", "is sharing your screen"…). Cards that fell due come right after. Switch it off in
+Settings → Calls and games. `Haraka.exe --share-check out.txt` shows what it sees.
 
 **Audio-only calls:** three minutes into a call with your camera off, a card suggests standing or pacing while you
 listen ("Standing" restarts the sit timer). It comes once per call, and the "Stand up for a minute" card says the same
 when the camera is off.
 
-## After games (League of Legends)
+## After games
 
-Haraka watches for the game itself (`League of Legends.exe`, which runs from the loading screen to the end of a
-match; the Riot client stays open between games). While a game is on, nothing appears at all: no cards, no break
+Haraka watches for the game itself: the programs in Settings → **Calls and games → Game programs** (by default
+`League of Legends`, whose `League of Legends.exe` runs from the loading screen to the end of a match while the Riot
+client stays open between games), and, if you tick it, any game running full screen. While a game is on, nothing appears at all: no cards, no break
 window, no heads-up before a prayer, and the athan plays the short, quiet meeting version with no card. About 20
 seconds after the game closes (so a crash and reconnect is still the same game), the after-game break opens: about
 4 to 5 minutes of one shoulder or neck move, wrist prep, one set of squats or push-ups at your level, a lower-back
@@ -200,7 +230,9 @@ The exercise breaks are the core. Around them, tray menu → **Daily routine** c
 
 Tray menu → **My week**: today, the last 7 days and the 7 days before, side by side. It shows active minutes (time
 actually spent on exercises), breaks taken and skipped, stand-ups, walks, average water, workouts and how many
-progression levels you climbed. Kept in `%APPDATA%\Haraka\history.json` (about a year).
+progression levels you climbed. **Open My week…** (or Haraka → My week…) shows the last 14 days as four small bar
+charts (active minutes, exercise breaks, water, Quran pages) with each one's 7-day average; hover a bar for that day,
+or switch to the table for the same numbers. Kept in `%APPDATA%\Haraka\history.json` (about a year).
 
 ## Prayer times, athan and azkar
 
@@ -231,7 +263,16 @@ The **prayer and azkar** tray icon (the crescent).
   times. Until your location (and so the prayer times) is known, the morning set is offered before 4 PM and the evening
   set after it. If an exercise break is about to start, the card comes right after it instead of interrupting it; during
   a game it waits for the game to end; and a break waits while the reader is open. "Read now" opens a reader, one dhikr at a time; "Later" asks again in 20
-  minutes; ignored three times means not again that day.
+  minutes; the card goes by itself after a minute if you don't answer, and asks again half an hour later; ignored
+  three times means not again that day.
+- **The athan card** goes away by itself after a minute and a half; the athan carries on. "Stop athan" is on the card
+  and in the crescent menu while it plays. The card notes the sunnah prayers of that prayer (2 before Fajr, 4 before and 2
+  after Dhuhr, 2 after Maghrib and Isha).
+- **Quran and sunnah** (crescent menu → Quran and sunnah, or Settings → Prayer): a daily reading of 1 to 20 pages (a
+  juz'), offered 20 minutes after the prayer you choose (default Fajr) and keeping your place in the Madani mushaf
+  (604 pages, counting each khatma); **Duha**, offered from halfway between sunrise and Dhuhr until 15 minutes before
+  Dhuhr; and a **wind-down** before your bedtime (never before Isha): witr, the sleep azkar, screens away. Each is offered
+  at most three times a day and fades if ignored; My week counts them.
 
 ## Equipment plan
 
@@ -297,14 +338,22 @@ Windows, Off). The water reminder has its own water-drop sound with its own on/o
 
 The app is in `src/Haraka`, the tests in `tests/Haraka.Tests`.
 
-- `Core/Moment.cs` – one snapshot of "now" per tick (time, idle, workday, meeting, Ramadan, prayers, weather…) that
-  every feature reads
-- `Core/Attention.cs` – the arbiter: decides which card may show (Urgent, Important, Nudge, Ambient), keeps
-  cards away from breaks, meetings and each other
+- `Core/Moment.cs` – one snapshot of "now" per tick (time, idle, workday, call, presenting, Ramadan, prayers, weather…)
+  that every feature reads
+- `Core/Attention.cs` – the arbiter: each tick every feature says which card it wants; the arbiter shows them by
+  priority (Urgent, Important, Nudge, Ambient), keeps cards away from breaks, calls, games and presentations, makes
+  every card expire on its own, and shows app messages as small fading cards
+- `Core/Engine.cs` – the app without its tray icons: features, arbiter and the once-a-second tick
+- `Core/Clock.cs` – the clock everything reads (`Clock.Use(new FakeClock(…))` in tests); `Core/Probe.cs` – what Windows
+  tells us (idle time, calls, games, presenting), with a `FakeProbe` for tests
+- Each feature only sees its slice of the settings (`IBreakSettings`, `IWaterSettings`, `IPrayerSettings`…)
 - `Core/Feature.cs` – the feature contract (`Tick`, `AddMenu`, `Status`) and the menu builder; `Core/L.cs` – translations
 - Features: `BreakCoach.cs` (sit timer and breaks), `Water.cs` (WaterCoach), `Prayer.cs` (PrayerCoach),
-  `Azkar.cs` (AzkarCoach), `DayCoach.cs` (workdays, Ramadan, daily routine), `GameCoach.cs` (after-game breaks)
-- `TrayApp.cs` – the shell: builds the Moment, ticks the features, the three tray icons and menus; `Core/Tones.cs` – button colours; `Settings.cs` – settings, upgrade,
+  `Azkar.cs` (AzkarCoach), `FaithCoach.cs` (Quran reading, Duha, wind-down), `DayCoach.cs` (workdays, Ramadan, daily
+  routine), `GameCoach.cs` (after-game breaks)
+- `SettingsForm.cs` – the settings window and the first-run setup; `WeekForm.cs` – the My week charts
+- `Updater.cs` – updates, the alive check and rollback; `Signature.cs` – Authenticode checks
+- `TrayApp.cs` – the shell around the Engine: the three tray icons and menus; `Core/Tones.cs` – button colours; `Settings.cs` – settings, upgrade,
   export/import
 - `BreakForm.cs` – the break window and the "how did it feel?" screen
 - `Progression.cs` – progression ladders, rating rules and the break planner
@@ -312,7 +361,7 @@ The app is in `src/Haraka`, the tests in `tests/Haraka.Tests`.
 - `Moves/*.cs` – the Recommended Routine exercises (warm-up, squat, hinge, rows, pull-up, dip, core, kegels)
 - `StickFigure.cs` / `SideFigure.cs` – front- and side-view figures and props (door frame, bars, band, chair…)
 - `Water.cs`, `WaterToast.cs`, `Weather.cs` – water targets, the reminder card, location and weather
-- `Meetings.cs` – Teams meeting detection; `Prayer.cs` – prayer times, athan player; `Azkar.cs` – azkar text, reader, schedule;
+- `Meetings.cs` – call detection (any app or Teams); `Prayer.cs` – prayer times, athan player; `Azkar.cs` – azkar text, reader, schedule;
   `InfoToast.cs` – the small corner cards (prayer, azkar, stand-up, routine)
 - `DayCoach.cs` – workdays, Ramadan and the daily routine cards; `CalendarFeed.cs` – free/busy calendar (ICS) reader;
   `History.cs` – the per-day record behind the wrap-up and My week
@@ -322,7 +371,7 @@ Developer switches: `--preview <folder> [name]` renders exercises to PNG contact
 lists what each break contains, `--settings-upgrade <in> <out>` upgrades a settings file without touching it,
 `--break-preview <folder> [kind]`, `--water-preview <folder>`, `--toast-preview <folder>` and `--azkar-preview <folder>`
 render the windows, `--water-sound <file.wav>` saves the water sound, `--prayer-times <file> [lat lon [method]]` writes
-today's prayer times, `--meeting-check <file>` says whether a Teams meeting is detected, `--athan-check <file>` checks
+today's prayer times, `--meeting-check <file>` says whether a call is detected, `--share-check <file>` whether you're presenting or sharing, `--athan-check <file>` checks
 your athan recording, `--smoke <file>` starts the tray app briefly (never saving anything) and lists every menu, and
 `--crash-test` starts Haraka and crashes it on purpose after 5 seconds, to check the crash log and the restart.
 

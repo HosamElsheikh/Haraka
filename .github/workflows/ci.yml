@@ -17,7 +17,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: Version
         id: version
@@ -32,6 +32,26 @@ jobs:
 
       - name: Publish the exe
         run: dotnet publish src/Haraka/Haraka.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=${{ steps.version.outputs.number }} -o publish
+
+      # Optional code signing: add the repository secrets SIGNING_CERT_PFX_BASE64 (a .pfx, base64) and
+      # SIGNING_CERT_PASSWORD. Once releases are signed, installed copies only accept updates signed with the same
+      # certificate (Signature.cs). Without the secrets this step does nothing and releases stay unsigned.
+      - name: Sign the exe
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.SIGNING_CERT_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: |
+          if (-not $env:PFX) { Write-Host "No signing certificate: the exe stays unsigned."; exit 0 }
+          $pfx = Join-Path $env:RUNNER_TEMP "signing.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX))
+          try {
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            & $signtool.FullName sign /f $pfx /p $env:PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 publish/Haraka.exe
+            if ($LASTEXITCODE -ne 0) { throw "signing failed" }
+            & $signtool.FullName verify /pa publish/Haraka.exe
+            if ($LASTEXITCODE -ne 0) { throw "the signature doesn't verify" }
+          } finally { Remove-Item $pfx -Force }
 
       - uses: actions/upload-artifact@v7
         with:

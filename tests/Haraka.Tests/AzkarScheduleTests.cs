@@ -14,13 +14,19 @@ public sealed class AzkarScheduleTests
             MeetingStarted: DateTime.MinValue, MeetingJustEnded: false, Ramadan: false, Fasting: false,
             Prayers: noPrayers ? null : prayers ?? Cairo, Weather: null, BreakOpen: false, BreakSoon: false, InGame: inGame);
 
-    static AzkarCoach Coach(Settings? s = null) => new(s ?? new Settings(), new Attention());
-
-    static bool Offered(AzkarCoach c, Moment m)
+    static (AzkarCoach Coach, Attention Attention) Coach(Settings? s = null)
     {
-        c.Tick(m);
-        bool shown = c.Offering;
-        c.CloseOffer();
+        var a = new Attention { Headless = true };
+        return (new AzkarCoach(s ?? new Settings(), a), a);
+    }
+
+    /// <summary>One second: the coach says what it wants, the arbiter decides; true if the azkar card came up.</summary>
+    static bool Offered((AzkarCoach Coach, Attention Attention) c, Moment m)
+    {
+        c.Coach.Tick(m);
+        c.Attention.Tick(m);
+        bool shown = c.Coach.Offering;
+        c.Attention.Close("azkar");
         return shown;
     }
 

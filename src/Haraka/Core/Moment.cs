@@ -10,7 +10,7 @@ public sealed record Moment(
     bool Workday,               // one of your workdays (tray → Daily routine → Workdays)
     bool DayClosed,             // you pressed "Done for today"
     bool Paused,                // "Pause for 1 hour"
-    bool Meeting,               // in a Teams call
+    bool Meeting,               // in a call (Teams, or any app using the mic / camera)
     bool CameraOn,
     DateTime MeetingStarted,
     bool MeetingJustEnded,      // within a minute of hanging up
@@ -20,7 +20,9 @@ public sealed record Moment(
     WeatherNow? Weather,
     bool BreakOpen,             // the exercise window is on screen
     bool BreakSoon,             // an exercise break is due within a minute (or the end-of-day workout is due)
-    bool InGame = false)        // a League of Legends game is running: nothing may pop up
+    bool InGame = false,        // a game is running: nothing may pop up
+    bool Presenting = false,    // full screen, presentation mode or sharing your screen: nothing may pop up
+    string CallApp = "")        // the app you're in a call with ("Zoom", "Microsoft Teams"...)
 {
     public string Today => Now.ToString("yyyy-MM-dd");
     public int Minutes => Now.Hour * 60 + Now.Minute;
@@ -28,6 +30,9 @@ public sealed record Moment(
     /// <summary>At the PC: typed or moved the mouse in the last minute, or in a meeting (present without typing).</summary>
     public bool AtDesk => Idle < TimeSpan.FromSeconds(60) || Meeting;
 
-    /// <summary>Meetings, games and "Pause for 1 hour" all mean: keep it down (a short, quiet athan).</summary>
-    public bool Quiet => Meeting || Paused || InGame;
+    /// <summary>Meetings, games, presenting and "Pause for 1 hour" all mean: keep it down (a short, quiet athan).</summary>
+    public bool Quiet => Meeting || Paused || InGame || Presenting;
+
+    /// <summary>A game or a presentation: nothing at all on screen, not even the athan card.</summary>
+    public bool Hidden => InGame || Presenting;
 }

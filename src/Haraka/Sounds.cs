@@ -15,6 +15,9 @@ public static class Sounds
 
     public static string Theme { get; set; } = DefaultTheme;
 
+    /// <summary>Tests and the day simulator: no sound at all (the athan included).</summary>
+    public static bool Silent { get; set; }
+
     const int Rate = 44100;
     static readonly Dictionary<(string, SoundCue), byte[]> Cache = new();
     static SoundPlayer? _player;      // kept alive while it plays
@@ -46,6 +49,7 @@ public static class Sounds
 
     static void PlayRendered(string theme, SoundCue cue)
     {
+        if (Silent) return;
         try
         {
             if (!Cache.TryGetValue((theme, cue), out var wav))
@@ -64,6 +68,7 @@ public static class Sounds
 
     public static void Play(string theme, SoundCue cue)
     {
+        if (Silent) return;
         try
         {
             switch (theme)
@@ -153,6 +158,7 @@ public static class Sounds
     /// </summary>
     public static void PlayWater()
     {
+        if (Silent) return;
         try
         {
             var wav = WaterWav();

@@ -7,23 +7,22 @@ namespace Haraka;
 /// </summary>
 public sealed class BreakCoach : IFeature, IBreaks, IPausable
 {
-    readonly Settings _s;
+    readonly IBreakSettings _s;
     readonly Attention _attention;
     readonly CalendarFeed _calendar;
     readonly Func<TimeSpan, bool> _prayerWithin;
-    readonly Action<string, string> _notify;
 
     TimeSpan _remaining;
     DateTime _finisherHoldUntil;   // a snoozed end-of-day workout waits until this time
     DateTime _lastBreakEnd = DateTime.MinValue;
-    DateTime _lastTick = DateTime.UtcNow;
+    DateTime _lastTick = Clock.UtcNow;
     DateTime _holdUntil = DateTime.MinValue;   // lunch / after-lunch walk: no break window until then
     DateTime _nextMini = DateTime.MinValue;
     bool _away, _warned;
     int _snoozes;
     BreakForm? _break;
-    InfoToast? _mini;   // "stand up for a minute": shown instead of the exercise window during a meeting
-    InfoToast? _headsUp;   // "break in 1 minute": a corner card with a countdown
+    const string StandUpKey = "standup";    // "stand up for a minute": shown instead of the exercise window during a call
+    const string SoonKey = "break-soon";    // "break in 1 minute": a corner card with a countdown
 
     public event Action<BreakOutcome>? Ended;
     /// <summary>You stood up (stand-up card, a walk, standing on a call).</summary>
@@ -31,19 +30,18 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     public event Action? Changed;
 
     /// <param name="prayerWithin">True if a prayer (with the athan on) is that close: a break would just be cut short.</param>
-    /// <param name="notify">Shows a tray balloon (title, text).</param>
-    public BreakCoach(Settings s, Attention attention, CalendarFeed calendar, Func<TimeSpan, bool> prayerWithin, Action<string, string> notify)
+    public BreakCoach(IBreakSettings s, Attention attention, CalendarFeed calendar, Func<TimeSpan, bool> prayerWithin)
     {
-        _s = s; _attention = attention; _calendar = calendar; _prayerWithin = prayerWithin; _notify = notify;
+        _s = s; _attention = attention; _calendar = calendar; _prayerWithin = prayerWithin;
         ResetSitTimer();
-        RestoreTimer(DateTime.UtcNow);
+        RestoreTimer(Clock.UtcNow);
     }
 
     /// <summary>On exit (an update, a language change, Windows restarting): remember the sit timer.</summary>
     public void SaveTimer()
     {
         _s.State.SitLeftSeconds = Math.Max(0, _remaining.TotalSeconds);
-        _s.State.SitSavedUtc = DateTime.UtcNow;
+        _s.State.SitSavedUtc = Clock.UtcNow;
         _s.Save();
     }
 
@@ -62,22 +60,22 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
 
     public bool IsOpen => _break != null;
     public TimeSpan Remaining => _remaining;
-    public TimeSpan SinceLastBreak => DateTime.Now - _lastBreakEnd;
+    public TimeSpan SinceLastBreak => Clock.Now - _lastBreakEnd;
     public int BreaksToday { get { RollStatsDay(); return _s.State.BreaksToday; } }
 
-    static string TodayString => DateTime.Now.ToString("yyyy-MM-dd");
+    static string TodayString => Clock.Now.ToString("yyyy-MM-dd");
 
     /// <summary>A break is due within a minute, or the end-of-day workout is due (other cards wait until after it).</summary>
-    public bool DueSoon(DateTime now, bool ramadan) => FinisherDue(now, ramadan) || _remaining <= TimeSpan.FromMinutes(1);
+    public bool DueSoon(DateTime now, bool ramadan) => _s.Breaks.Enabled && (FinisherDue(now, ramadan) || _remaining <= TimeSpan.FromMinutes(1));
 
     public void ResetSitTimer()
     {
         _remaining = TimeSpan.FromMinutes(_s.Breaks.SitMinutes * (_fastingNow ? 2 : 1));   // fasting: half as many breaks
         _warned = false;
-        _lastTick = DateTime.UtcNow;
+        _lastTick = Clock.UtcNow;
     }
 
-    public void Hold(TimeSpan span) => _holdUntil = DateTime.Now + span;
+    public void Hold(TimeSpan span) => _holdUntil = Clock.Now + span;
 
     public bool Suspend()
     {
@@ -95,7 +93,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
 
     public void Tick(Moment m)
     {
-        var nowUtc = DateTime.UtcNow;
+        var nowUtc = Clock.UtcNow;
         // Wall-clock based: timer drift doesn't matter, and a short sleep, lock or trip away from the keyboard still
         // counts as sitting. Only a long absence (30 min by default) counts as a break and starts the timer over.
         var elapsed = nowUtc - _lastTick;
@@ -112,8 +110,8 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         var awayThreshold = TimeSpan.FromMinutes(_s.Breaks.AwayResetMinutes);
         if (elapsed >= awayThreshold) _away = true;   // the PC slept that long (waking it may already count as input)
 
-        if (_break != null || m.Paused) return;
-        if (m.InGame) return;   // never during a game; the game coach offers its own break when it ends
+        if (_break != null || m.Paused || !_s.Breaks.Enabled) return;
+        if (m.Hidden) return;   // never during a game or a presentation; the game coach offers its own break when a game ends
         // Day off, or "Done for today": no exercise reminders (the tray menu's "Take a break now" still works).
         if (!m.Workday || m.DayClosed) return;
 
@@ -152,11 +150,8 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
             }
         }
 
-        if (!_warned && _remaining > TimeSpan.Zero && _remaining <= TimeSpan.FromMinutes(1) && !m.Meeting)
-        {
-            _warned = true;
-            ShowHeadsUp((float)_remaining.TotalSeconds);
-        }
+        if (!_warned && _remaining > TimeSpan.Zero && _remaining <= TimeSpan.FromMinutes(1) && !m.Meeting && !_attention.Showing(SoonKey))
+            _attention.Want(HeadsUp((float)_remaining.TotalSeconds));
 
         if (_remaining <= TimeSpan.Zero && m.AtDesk) Due(null, m);
     }
@@ -168,43 +163,51 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     void Due(BreakKind? kind, Moment m)
     {
         if (_attention.ExclusiveOpen) return;          // reading the azkar: the break waits until you close the reader
-        if (DateTime.Now < _holdUntil) return;          // at lunch / on the after-lunch walk
+        if (Clock.Now < _holdUntil) return;          // at lunch / on the after-lunch walk
         if (_prayerWithin(TimeSpan.FromMinutes(10))) return;   // you'll be up for the prayer anyway
         if (m.Meeting) ShowMiniStandUp(m);
         else if (!m.MeetingJustEnded) Start(kind);
     }
 
     /// <summary>The minute before a break: a corner card counting down, with "Start now" to begin straight away.</summary>
-    void ShowHeadsUp(float seconds)
+    CardRequest HeadsUp(float seconds) => new()
     {
-        if (_headsUp is not null) return;
-        _headsUp = _attention.Track(new InfoToast(InfoToast.Mint, L.T("Break in 1 minute"), L.T("Finish your thought, then stand up."),
-            "", new[] { L.T("Start now"), L.T("OK") }, InfoToast.Countdown(seconds), autoCloseSeconds: (int)Math.Ceiling(seconds)), Priority.Nudge);
-        _headsUp.FormClosed += (_, _) =>
+        Key = SoonKey,
+        Priority = Priority.Nudge,
+        Lifetime = TimeSpan.FromSeconds(Math.Ceiling(seconds)),   // gone when the break starts
+        Create = () => new InfoToast(InfoToast.Mint, L.T("Break in 1 minute"), L.T("Finish your thought, then stand up."),
+            "", new[] { L.T("Start now"), L.T("OK") }, InfoToast.Countdown(seconds)),
+        Shown = card =>
         {
-            int answer = _headsUp!.Answer;
-            _headsUp = null;
-            if (answer == 0 && !_attention.ExclusiveOpen) Start(null);
-        };
-        _headsUp.Show();
-    }
+            _warned = true;
+            card.FormClosed += (_, _) =>
+            {
+                if (((InfoToast)card).Answer == 0 && !_attention.ExclusiveOpen) Start(null);
+            };
+        },
+    };
 
     void ShowMiniStandUp(Moment m)
     {
-        if (_mini is not null || DateTime.Now < _nextMini || !_attention.May(Priority.Nudge, m, meetingCard: true)) return;
-        string body = m.CameraOn
-            ? L.T("You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths.")
-            : L.T("You're in a meeting with your camera off: stand up and stay standing for the rest of the call.");
-        _mini = _attention.Track(new InfoToast(InfoToast.Mint, L.T("Stand up for a minute"), body,
-            "", new[] { L.T("Done"), L.T("Later") }, InfoToast.StandUpArt, autoCloseSeconds: 45), Priority.Nudge);
-        _mini.FormClosed += (_, _) =>
+        if (_attention.Showing(StandUpKey) || Clock.Now < _nextMini) return;
+        bool camera = m.CameraOn;
+        _attention.Want(new CardRequest
         {
-            int answer = _mini!.Answer;
-            _mini = null;
-            if (answer == 0) StoodUp();   // the sit timer starts over; no stand-up card for a full sit interval
-            else _nextMini = DateTime.Now.AddMinutes(answer == 1 ? 10 : 15);   // Later: 10 min. Ignored: 15 min.
-        };
-        _mini.Show();
+            Key = StandUpKey,
+            Priority = Priority.Nudge,
+            MeetingCard = true,
+            Lifetime = TimeSpan.FromSeconds(45),
+            Create = () => new InfoToast(InfoToast.Mint, L.T("Stand up for a minute"), camera
+                    ? L.T("You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths.")
+                    : L.T("You're in a meeting with your camera off: stand up and stay standing for the rest of the call."),
+                "", new[] { L.T("Done"), L.T("Later") }, InfoToast.StandUpArt),
+            Shown = card => card.FormClosed += (_, _) =>
+            {
+                int answer = ((InfoToast)card).Answer;
+                if (answer == 0) StoodUp();   // the sit timer starts over; no stand-up card for a full sit interval
+                else _nextMini = Clock.Now.AddMinutes(answer == 1 ? 10 : 15);   // Later: 10 min. Ignored: 15 min.
+            },
+        });
     }
 
     public void Start(BreakKind? kind)
@@ -222,7 +225,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
             _break = null;
             OnEnded(new BreakOutcome(result, k, seconds));
         };
-        _break.Show();
+        if (_attention.Headless) _ = _break.Handle; else _break.Show();
         Changed?.Invoke();
     }
 
@@ -235,9 +238,9 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     BreakKind KindForNow()
     {
         if (_ramadanNow || _fastingNow) return BreakKind.Day;   // fasting: light breaks only
-        int now = DateTime.Now.Hour * 60 + DateTime.Now.Minute, end = _s.Workday.EndMinutes;
+        int now = Clock.Now.Hour * 60 + Clock.Now.Minute, end = _s.Workday.EndMinutes;
         // The first break of the morning gets the heart rate up, to shake off the sleep.
-        if (BreaksToday == 0 && DateTime.Now.Hour < 12) return BreakKind.WakeUp;
+        if (BreaksToday == 0 && Clock.Now.Hour < 12) return BreakKind.WakeUp;
         return now >= end - 90 && now < end + 60 ? BreakKind.Strength : BreakKind.Day;
     }
 
@@ -247,17 +250,17 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         return !ramadan                                   // in Ramadan the workout is offered after iftar instead
             && _s.State.FinisherDate != now.ToString("yyyy-MM-dd")
             && min >= end - 30 && min < end + 60          // don't fire at 9 pm if the PC was left on
-            && DateTime.Now >= _finisherHoldUntil
-            && DateTime.Now - _lastBreakEnd >= TimeSpan.FromMinutes(10);   // not right on top of another break
+            && Clock.Now >= _finisherHoldUntil
+            && Clock.Now - _lastBreakEnd >= TimeSpan.FromMinutes(10);   // not right on top of another break
     }
 
     void OnEnded(BreakOutcome o)
     {
-        _lastBreakEnd = DateTime.Now;
+        _lastBreakEnd = Clock.Now;
         var rec = History.Today(_s);
         if (o.Kind == BreakKind.Finisher)
         {
-            if (o.Result == BreakResult.Snoozed) _finisherHoldUntil = DateTime.Now.AddMinutes(_s.Breaks.SnoozeMinutes);
+            if (o.Result == BreakResult.Snoozed) _finisherHoldUntil = Clock.Now.AddMinutes(_s.Breaks.SnoozeMinutes);
             else { _s.State.FinisherDate = TodayString; _s.Save(); }   // done or skipped: don't ask again today
             if (o.Result == BreakResult.Completed) rec.Workout = true;
         }
@@ -283,7 +286,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
                 _snoozes++;
                 _remaining = TimeSpan.FromMinutes(_s.Breaks.SnoozeMinutes);
                 _warned = true;
-                _lastTick = DateTime.UtcNow;
+                _lastTick = Clock.UtcNow;
                 break;
         }
         History.Save(force: true);
@@ -296,7 +299,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     {
         _snoozes = 0;
         ResetSitTimer();
-        _nextMini = DateTime.Now.AddMinutes(_s.Breaks.SitMinutes);
+        _nextMini = Clock.Now.AddMinutes(_s.Breaks.SitMinutes);
         History.Today(_s).StandUps++;
         History.Save(force: true);
         Stood?.Invoke();
@@ -314,14 +317,19 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     /// <summary>The main status line (the tray app adds "Paused until..." itself).</summary>
     public string Line(Moment m) =>
         _break != null ? L.T("On a break") :
+        !_s.Breaks.Enabled ? L.T("Exercise breaks are off") :
         !m.Workday ? L.T("Day off: no break reminders") :
         m.DayClosed ? L.T("Done for today") :
-        m.Meeting ? L.T("In a Teams meeting: stand-up cards only") :
-        DateTime.Now < _holdUntil ? L.F("Lunch / walk: breaks resume at {0}", _holdUntil.ToString("t")) :
+        m.Meeting ? L.T("In a call: stand-up cards only") :
+        m.Presenting ? L.T("Presenting: everything waits") :
+        Clock.Now < _holdUntil ? L.F("Lunch / walk: breaks resume at {0}", _holdUntil.ToString("t")) :
         _away ? L.T("Away — timer resets when you're back") :
         L.F("Next break in {0} min", Math.Max(1, (int)Math.Ceiling(_remaining.TotalMinutes)));
 
-    public string? Status(Moment m) => L.F("{0} breaks today", BreaksToday);
+    public string? Status(Moment m) => _s.Breaks.Enabled ? L.F("{0} breaks today", BreaksToday) : null;
+
+    /// <summary>The exercise window is open (tests, the day simulator).</summary>
+    internal BreakForm? Window => _break;
 
     // ---------- tray menu ----------
 
@@ -399,7 +407,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
             {
                 _s.Training.Gear ^= gear;
                 _s.Save();
-                if (_s.Training.Gear.HasFlag(gear)) _notify(L.F("{0}: unlocked", L.T(name)), L.F("Now in your workouts: {0}.", L.T(unlocks)));
+                if (_s.Training.Gear.HasFlag(gear)) _attention.Notice(L.F("{0}: unlocked", L.T(name)), L.F("Now in your workouts: {0}.", L.T(unlocks)));
             };
             gearMenu.DropDownItems.Add(item);
         }
@@ -414,9 +422,5 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         return gearMenu;
     }
 
-    public void Close()
-    {
-        _break?.Close();
-        _mini?.Close();
-    }
+    public void Close() => _break?.Close();
 }

@@ -404,21 +404,21 @@ public sealed class AzkarForm : Form
 /// </summary>
 public sealed class AzkarCoach : IFeature, IPausable
 {
-    readonly Settings _s;
-    InfoToast? _toast;
+    readonly IAzkarSettings _s;
     AzkarForm? _reader;
+    const string CardKey = "azkar";
     bool _morningDue, _eveningDue;
     DateTime _morningAt, _eveningAt;
     int _morningIgnored, _eveningIgnored;
     string _day = "";
     readonly Attention _attention;
 
-    public AzkarCoach(Settings s, Attention attention)
+    public AzkarCoach(IAzkarSettings s, Attention attention)
     {
         _s = s; _attention = attention;
     }
 
-    static string Today => DateTime.Now.ToString("yyyy-MM-dd");
+    static string Today => Clock.Now.ToString("yyyy-MM-dd");
     PrayerDay? _prayers;   // today's prayer times, from the last tick (for the menu)
 
     void RollDay()
@@ -446,8 +446,10 @@ public sealed class AzkarCoach : IFeature, IPausable
     }
 
     /// <summary>A card is on screen offering the azkar (tests).</summary>
-    internal bool Offering => _toast is not null;
-    internal void CloseOffer() => _toast?.Close();
+    internal bool Offering => _attention.Showing(CardKey);
+
+    /// <summary>The call the tray app knew about at the last tick (for the menu).</summary>
+    string _callApp = "";
 
     /// <summary>
     /// Called every second. Each set becomes due once its window opens (morning after Fajr, evening after Asr; every
@@ -458,7 +460,8 @@ public sealed class AzkarCoach : IFeature, IPausable
     {
         RollDay();
         _prayers = m.Prayers;
-        if (!_s.Azkar.Enabled || _toast is not null || _reader is not null) return;
+        _callApp = m.Meeting ? m.CallApp : "";
+        if (!_s.Azkar.Enabled || _attention.Showing(CardKey) || _reader is not null) return;
         var now = m.Now;
         var morning = Window(true, m.Prayers, now, _s.Azkar.EveningMinutes);
         var evening = Window(false, m.Prayers, now, _s.Azkar.EveningMinutes);
@@ -468,33 +471,42 @@ public sealed class AzkarCoach : IFeature, IPausable
         if (!_eveningDue && _eveningIgnored < 3 && _s.State.AzkarEveningDate != Today && now >= evening.From && now < evening.Until)
         { _eveningDue = true; _eveningAt = now; }
 
-        if (!_attention.May(Priority.Important, m)) return;
         if (m.Idle > TimeSpan.FromMinutes(2)) return;   // you're away; offered again when you're back
-        if (_eveningDue && now >= _eveningAt && now >= evening.From) { Offer(morning: false); return; }
-        if (_morningDue && now >= _morningAt && now < morning.Until) Offer(morning: true);
+        // Important: the arbiter holds it during an exercise window, a game, a call, a pause, and the minute before a break.
+        if (_eveningDue && now >= _eveningAt && now >= evening.From) { _attention.Want(Offer(morning: false)); return; }
+        if (_morningDue && now >= _morningAt && now < morning.Until) _attention.Want(Offer(morning: true));
     }
 
     public void ShowNow(bool morning) => OpenReader(morning, manual: true);
 
-    void Offer(bool morning)
+    /// <summary>The offer stays a minute, then goes by itself (asked again later, three times at most).</summary>
+    internal static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(60);
+
+    CardRequest Offer(bool morning) => new()
     {
-        var title = L.Rtl ? (morning ? "أذكار الصباح" : "أذكار المساء") : morning ? "أذكار الصباح  ·  Morning azkar" : "أذكار المساء  ·  Evening azkar";
-        var body = morning ? L.T("A few minutes of morning remembrance. Read them now?") : L.T("A few minutes of evening remembrance. Read them now?");
-        Sounds.PlayAzkarChime();
-        _toast = _attention.Track(new InfoToast(InfoToast.Dawn, title, body, "", new[] { L.T("Read now"), L.T("Later") },
-            morning ? InfoToast.Sun : InfoToast.Crescent, autoCloseSeconds: 60), Priority.Important);
-        _toast.FormClosed += (_, _) =>
+        Key = CardKey,
+        Priority = Priority.Important,
+        Lifetime = CardLifetime,
+        Create = () =>
         {
-            int answer = _toast!.Answer;
-            _toast = null;
-            if (_attention.ClosingForBreak) return;   // a break started: still due, offered again once it's over
-            if (answer == 0) { OpenReader(morning, manual: false); return; }
-            var again = DateTime.Now.AddMinutes(answer == 1 ? 20 : 30);   // Later = 20 min; ignored = 30 min, up to three times
-            if (morning) { _morningAt = again; if (answer < 0 && ++_morningIgnored >= 3) _morningDue = false; }
-            else { _eveningAt = again; if (answer < 0 && ++_eveningIgnored >= 3) _eveningDue = false; }
-        };
-        _toast.Show();
-    }
+            var title = L.Rtl ? (morning ? "أذكار الصباح" : "أذكار المساء") : morning ? "أذكار الصباح  ·  Morning azkar" : "أذكار المساء  ·  Evening azkar";
+            var body = morning ? L.T("A few minutes of morning remembrance. Read them now?") : L.T("A few minutes of evening remembrance. Read them now?");
+            return new InfoToast(InfoToast.Dawn, title, body, "", new[] { L.T("Read now"), L.T("Later") }, morning ? InfoToast.Sun : InfoToast.Crescent);
+        },
+        Shown = card =>
+        {
+            Sounds.PlayAzkarChime();
+            card.FormClosed += (_, _) =>
+            {
+                int answer = ((InfoToast)card).Answer;
+                if (_attention.ClosingForBreak) return;   // a break started: still due, offered again once it's over
+                if (answer == 0) { OpenReader(morning, manual: false); return; }
+                var again = Clock.Now.AddMinutes(answer == 1 ? 20 : 30);   // Later = 20 min; ignored = 30 min, up to three times
+                if (morning) { _morningAt = again; if (answer < 0 && ++_morningIgnored >= 3) _morningDue = false; }
+                else { _eveningAt = again; if (answer < 0 && ++_eveningIgnored >= 3) _eveningDue = false; }
+            };
+        },
+    };
 
     void OpenReader(bool morning, bool manual)
     {
@@ -518,10 +530,13 @@ public sealed class AzkarCoach : IFeature, IPausable
                 _s.Save();
             }
         };
-        _reader.Show();
+        if (_attention.Headless) _ = _reader.Handle; else _reader.Show();
     }
 
-    public void Close() { _toast?.Close(); _reader?.Close(); }
+    /// <summary>The reader is open (tests, the day simulator).</summary>
+    internal AzkarForm? Reader => _reader;
+
+    public void Close() => _reader?.Close();
 
     /// <summary>A game started: the reader steps aside, keeping the zikr you were on and its count.</summary>
     public bool Suspend()
@@ -568,7 +583,7 @@ public sealed class AzkarCoach : IFeature, IPausable
                 morningWhen.Text = L.T("Morning: after Fajr · Evening: after Asr");
                 eveningWhen.Text = L.T("Waiting for your location…");
             }
-            meeting.Text = Meetings.InMeeting ? L.T("Teams meeting detected: athan is quiet and short, azkar wait") : L.T("No Teams meeting detected");
+            meeting.Text = _callApp.Length > 0 ? L.F("In a call ({0}): athan is quiet and short, azkar wait", _callApp) : L.T("No call detected");
         };
     }
 }

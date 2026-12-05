@@ -6,6 +6,8 @@ internal static class Program
     internal static bool Restarted;
     /// <summary>This copy was just installed by the updater.</summary>
     internal static bool Updated;
+    /// <summary>This copy came back because the version after it kept crashing (that version), or null.</summary>
+    internal static string? RolledBack;
 
     [STAThread]
     static void Main(string[] args)
@@ -107,7 +109,14 @@ internal static class Program
         // Haraka.exe --meeting-check <file>  → writes whether a Teams meeting is detected right now (run it while you're in one to check).
         if (args.Length >= 2 && args[0] == "--meeting-check")
         {
-            File.WriteAllText(args[1], Meetings.InMeeting ? "IN A MEETING (Teams is running and using the microphone or camera)" : "no Teams meeting detected");
+            Settings.DisableSaving = true;
+            File.WriteAllText(args[1], Meetings.Check(anyApp: Settings.Load().Detect.CallApps != "Teams"));
+            return;
+        }
+        // Haraka.exe --share-check <file>  → writes whether presenting / screen sharing is detected, and the visible window titles.
+        if (args.Length >= 2 && args[0] == "--share-check")
+        {
+            File.WriteAllText(args[1], Presence.Check());
             return;
         }
         if (args.Length >= 2 && args[0] == "--break-preview")
@@ -139,6 +148,8 @@ internal static class Program
         // Haraka.exe --after <pid>: started by a restart (e.g. a language change); wait for the old copy to exit first.
         if (args.Length >= 2 && args[0] == "--after" && int.TryParse(args[1], out int oldPid))
         {
+            // First thing: tell the copy that started us (an update) that this one runs, so it doesn't roll back.
+            if (EventWaitHandle.TryOpenExisting(Updater.AliveEvent(oldPid), out var alive)) using (alive) alive.Set();
             try { using var old = System.Diagnostics.Process.GetProcessById(oldPid); old.WaitForExit(10_000); }
             catch (ArgumentException) { /* already gone */ }
         }
@@ -146,6 +157,8 @@ internal static class Program
         // "--restarted": started again after a crash (see Crash.cs); the tray app says so once it's up.
         Restarted = args.Contains("--restarted");
         Updated = args.Contains("--updated");   // started by the updater (see Updater.cs)
+        int rb = Array.IndexOf(args, "--rolledback");
+        if (rb >= 0 && rb + 1 < args.Length) RolledBack = args[rb + 1];
 
         using var mutex = new Mutex(true, @"Local\Haraka-Reminder-SingleInstance", out bool isNew);
         if (!isNew) { Crash.Note($"not started: already running ({Environment.ProcessPath})"); return; }

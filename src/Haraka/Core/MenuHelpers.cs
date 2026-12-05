@@ -36,7 +36,7 @@ public static class MenuHelpers
     /// <summary>"2 h 13 min" / "25 min" until a time.</summary>
     public static string Until(DateTime t)
     {
-        var d = t - DateTime.Now;
+        var d = t - Haraka.Clock.Now;
         if (d < TimeSpan.Zero) d = TimeSpan.Zero;
         return d.TotalHours >= 1 ? L.F("{0} h {1} min", (int)d.TotalHours, d.Minutes) : L.F("{0} min", Math.Max(1, (int)Math.Ceiling(d.TotalMinutes)));
     }

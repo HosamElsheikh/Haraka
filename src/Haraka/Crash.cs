@@ -57,7 +57,10 @@ public static class Crash
         bool restart = ShouldRestart(LogPath, now);
         Log(ex, LogPath, now, restart);
         Note(restart ? "crashed: restarting (details in crash.log)" : "crashed again: not restarting (details in crash.log)");
-        if (restart && Environment.ProcessPath is string exe)
+        // Crashed right after an update: the previous version comes back instead (and this one is never installed again).
+        if (Updater.RollBack() is string previous)
+            try { Process.Start(previous, $"--after {Environment.ProcessId} --rolledback {Updater.Current}"); } catch { }
+        else if (restart && Environment.ProcessPath is string exe)
             try { Process.Start(exe, $"--after {Environment.ProcessId} --restarted"); } catch { /* nothing more we can do */ }
         Environment.Exit(1);
     }

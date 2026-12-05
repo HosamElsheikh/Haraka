@@ -21,14 +21,15 @@ public sealed class CalendarFeed
         return h;
     }
 
-    readonly Settings _s;
+    readonly Func<string> _url;
     List<BusyBlock> _blocks = new();
     DateTime _lastTry = DateTime.MinValue;
     bool _fetching;
 
-    public CalendarFeed(Settings s) => _s = s;
+    /// <param name="url">The published ICS link (from the routine settings; "" = none).</param>
+    public CalendarFeed(Func<string> url) => _url = url;
 
-    public bool Configured => _s.Routine.CalendarUrl.Trim().Length > 0;
+    public bool Configured => _url().Trim().Length > 0;
     public string Status { get; private set; } = L.T("No calendar link set");
     bool _failed;   // the last refresh failed: try again sooner
     public IReadOnlyList<BusyBlock> Blocks => _blocks;
@@ -39,25 +40,25 @@ public sealed class CalendarFeed
     {
         if (!Configured || _fetching) return;
         var wait = _failed ? TimeSpan.FromMinutes(2) : TimeSpan.FromMinutes(15);
-        if (DateTime.Now - _lastTry >= wait) _ = RefreshAsync();
+        if (Clock.Now - _lastTry >= wait) _ = RefreshAsync();
     }
 
     public async Task RefreshAsync()
     {
         if (!Configured) { _blocks = new(); _failed = false; Status = L.T("No calendar link set"); Changed?.Invoke(); return; }
         _fetching = true;
-        _lastTry = DateTime.Now;
+        _lastTry = Clock.Now;
         try
         {
-            string url = _s.Routine.CalendarUrl.Trim();
+            string url = _url().Trim();
             if (url.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url["webcal://".Length..];
             string ics = await Http.GetStringAsync(url);
             if (!ics.Contains("BEGIN:VCALENDAR", StringComparison.Ordinal)) { _failed = true; Status = L.T("Couldn't read the calendar (not an ICS link?)"); return; }
-            var today = DateTime.Today;
+            var today = Clock.Now.Date;
             _blocks = await Task.Run(() => Parse(ics, today.AddDays(-1), today.AddDays(3)));
             int n = _blocks.Count(b => b.Start.Date == today);
             _failed = false;
-            Status = (n == 1 ? L.T("Calendar: 1 busy block today") : L.F("Calendar: {0} busy blocks today", n)) + " · " + L.F("updated {0}", DateTime.Now.ToString("t"));
+            Status = (n == 1 ? L.T("Calendar: 1 busy block today") : L.F("Calendar: {0} busy blocks today", n)) + " · " + L.F("updated {0}", Clock.Now.ToString("t"));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {

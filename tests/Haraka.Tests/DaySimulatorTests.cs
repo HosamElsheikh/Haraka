@@ -1,0 +1,267 @@
+namespace Haraka.Tests;
+
+/// <summary>
+/// Whole days, second by second: the real engine (every feature plus the arbiter) on a fake clock and fake Windows
+/// signals (calls, games, presenting). Cards never reach the screen and nothing goes online.
+/// </summary>
+public sealed class DaySimulatorTests
+{
+    static readonly DateTime Monday = new(2030, 3, 4);   // not in Ramadan (that year it runs through January)
+
+    /// <summary>One simulated PC: a clock, what Windows would tell us, and the engine.</summary>
+    sealed class Sim : IDisposable
+    {
+        public readonly FakeClock Clock;
+        public readonly FakeProbe Probe = new();
+        public readonly Settings S;
+        public readonly Engine Engine;
+        readonly IDisposable _clock;
+
+        public Sim(DateTime start, Action<Settings>? setup = null, bool located = false)
+        {
+            S = new Settings();
+            S.Workday.Days = WorkWeek.MonToFri;
+            S.Routine.Enabled = false;    // each test switches on what it looks at
+            S.Faith.Enabled = false;
+            S.Water.Sound = false;
+            if (located) { S.Location.Place = "Cairo, Egypt"; S.Location.Lat = 30.04; S.Location.Lon = 31.24; }
+            setup?.Invoke(S);
+            Clock = new FakeClock(start);
+            _clock = Haraka.Clock.Use(Clock);
+            Engine = new Engine(S, Probe, headless: true);
+        }
+
+        public Attention A => Engine.Attention;
+        public PrayerDay Prayers => Engine.Prayer.TodayTimes() ?? throw new InvalidOperationException("no location");
+
+        /// <summary>Lets time pass one second at a time; `each` sees every second.</summary>
+        public void Run(TimeSpan span, Action? each = null)
+        {
+            var end = Clock.Now + span;
+            while (Clock.Now < end)
+            {
+                Clock.Advance(TimeSpan.FromSeconds(1));
+                Engine.Tick();
+                each?.Invoke();
+            }
+        }
+
+        /// <summary>Runs until a card with this key is on screen; false if it never came within `limit`.</summary>
+        public bool RunUntil(string key, TimeSpan limit)
+        {
+            var end = Clock.Now + limit;
+            while (Clock.Now < end)
+            {
+                Clock.Advance(TimeSpan.FromSeconds(1));
+                Engine.Tick();
+                if (A.Showing(key)) return true;
+            }
+            return false;
+        }
+
+        public void Jump(DateTime to) => Clock.Now = to;
+
+        public void Dispose()
+        {
+            Engine.Close();
+            _clock.Dispose();
+        }
+    }
+
+    static TimeSpan Min(double m) => TimeSpan.FromMinutes(m);
+
+    // ---- cards go away by themselves ----
+
+    [Fact]
+    public void The_prayer_card_goes_away_by_itself()
+    {
+        using var sim = new Sim(Monday.AddHours(3), s => s.Breaks.Enabled = false, located: true);
+        sim.Jump(sim.Prayers.Dhuhr.AddSeconds(-2));
+        Assert.True(sim.RunUntil("prayer", TimeSpan.FromSeconds(10)));
+        sim.Run(PrayerCoach.CardLifetime - TimeSpan.FromSeconds(5));
+        Assert.True(sim.A.Showing("prayer"));                     // still there just before its time is up
+        sim.Run(TimeSpan.FromSeconds(10));
+        Assert.False(sim.A.Showing("prayer"));                    // unanswered, gone
+    }
+
+    [Fact]
+    public void The_prayer_heads_up_goes_away_by_itself()
+    {
+        using var sim = new Sim(Monday.AddHours(3), s => { s.Breaks.Enabled = false; s.Prayers.HeadsUpMinutes = 10; }, located: true);
+        sim.Jump(sim.Prayers.Asr.AddMinutes(-10).AddSeconds(-2));
+        Assert.True(sim.RunUntil("prayer-soon", TimeSpan.FromSeconds(10)));
+        sim.Run(PrayerCoach.HeadsUpLifetime + TimeSpan.FromSeconds(2));
+        Assert.False(sim.A.Showing("prayer-soon"));
+    }
+
+    [Fact]
+    public void The_azkar_card_goes_away_by_itself_and_comes_back_later()
+    {
+        using var sim = new Sim(Monday.AddHours(3), s => s.Breaks.Enabled = false, located: true);
+        sim.Jump(sim.Prayers.Fajr.AddMinutes(30));
+        Assert.True(sim.RunUntil("azkar", TimeSpan.FromSeconds(10)));
+        sim.Run(AzkarCoach.CardLifetime + TimeSpan.FromSeconds(2));
+        Assert.False(sim.A.Showing("azkar"));
+        sim.Run(Min(20));
+        Assert.False(sim.A.Showing("azkar"));                     // ignored: not straight back
+        Assert.True(sim.RunUntil("azkar", Min(15)));              // but again about half an hour later
+    }
+
+    [Fact]
+    public void The_water_card_goes_away_by_itself()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => s.Breaks.Enabled = false);
+        Assert.True(sim.RunUntil("water", Min(20)));
+        sim.Run(WaterCoach.CardLifetime + TimeSpan.FromSeconds(2));
+        Assert.False(sim.A.Showing("water"));
+    }
+
+    [Fact]
+    public void App_messages_are_small_cards_that_fade()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => s.Breaks.Enabled = false);
+        sim.A.Notice("Settings imported", "From your other PC.");
+        sim.Run(TimeSpan.FromSeconds(1));
+        Assert.True(sim.A.Showing("notice"));
+        sim.Run(TimeSpan.FromSeconds(12));
+        Assert.False(sim.A.Showing("notice"));
+        Assert.Equal(0, sim.A.NoticesWaiting);
+    }
+
+    // ---- calls, games, presenting ----
+
+    [Fact]
+    public void A_break_due_in_a_call_is_a_stand_up_card_then_the_break_comes_after_the_call()
+    {
+        using var sim = new Sim(Monday.AddHours(10));
+        sim.Run(Min(20));
+        sim.Probe.Call = new CallInfo(true, false, sim.Clock.Now, false, "Zoom");
+        Assert.True(sim.RunUntil("standup", Min(12)));
+        Assert.False(sim.Engine.Breaks.IsOpen);                    // no exercise window over a call
+        sim.Run(Min(5));
+        Assert.False(sim.Engine.Breaks.IsOpen);
+
+        sim.Probe.Call = CallInfo.None;                            // hung up
+        sim.Run(TimeSpan.FromSeconds(5));
+        Assert.True(sim.Engine.Breaks.IsOpen);
+    }
+
+    [Fact]
+    public void Nothing_pops_up_while_presenting_and_it_comes_after()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => s.Breaks.Enabled = false);
+        sim.Probe.Presenting = true;
+        sim.A.Notice("Haraka updated", "Version 2.");
+        sim.Run(Min(20), () => Assert.Equal(0, sim.A.CardCount));   // water falls due at 15 min
+        sim.Probe.Presenting = false;
+        Assert.True(sim.RunUntil("water", Min(2)));
+        Assert.True(sim.RunUntil("notice", Min(2)));
+    }
+
+    [Fact]
+    public void Nothing_pops_up_during_a_game_not_even_a_break()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => s.Games.AfterGameBreak = false);
+        sim.Probe.GameRunning = true;
+        sim.Run(Min(45), () =>
+        {
+            Assert.Equal(0, sim.A.CardCount);
+            Assert.False(sim.Engine.Breaks.IsOpen);
+        });
+    }
+
+    [Fact]
+    public void The_athan_still_plays_in_a_game_but_without_a_card()
+    {
+        using var sim = new Sim(Monday.AddHours(3), s => s.Breaks.Enabled = false, located: true);
+        sim.Probe.GameRunning = true;
+        sim.Jump(sim.Prayers.Maghrib.AddMinutes(-1));
+        sim.Run(Min(3), () => Assert.False(sim.A.Showing("prayer")));
+        Assert.Contains("Maghrib", sim.S.State.AthanDone);   // it did play (short and quiet)
+    }
+
+    // ---- switches ----
+
+    [Fact]
+    public void A_feature_switched_off_shows_nothing()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => { s.Water.Enabled = false; s.Breaks.Enabled = false; });
+        sim.Run(Min(60), () => Assert.False(sim.A.Showing("water")));
+    }
+
+    [Fact]
+    public void Breaks_switched_off_means_no_break_window()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => { s.Breaks.Enabled = false; s.Water.Enabled = false; });
+        sim.Run(Min(45), () =>
+        {
+            Assert.False(sim.Engine.Breaks.IsOpen);
+            Assert.False(sim.A.Showing("break-soon"));
+        });
+    }
+
+    // ---- Quran and sunnah ----
+
+    [Fact]
+    public void The_Quran_reminder_comes_after_the_chosen_prayer_and_fades()
+    {
+        using var sim = new Sim(Monday.AddHours(3), s =>
+        {
+            s.Breaks.Enabled = false; s.Water.Enabled = false; s.Azkar.Enabled = false;
+            s.Faith.Enabled = true; s.Faith.Duha = false; s.Faith.BedtimeMinutes = -1; s.Faith.QuranAfter = "Asr";
+        }, located: true);
+        var from = FaithCoach.QuranFrom(sim.Prayers, "Asr");
+        sim.Jump(from.AddMinutes(-5));
+        sim.Run(Min(4), () => Assert.False(sim.A.Showing("faith")));
+        Assert.True(sim.RunUntil("faith", Min(2)));
+        sim.Run(TimeSpan.FromSeconds(95));
+        Assert.False(sim.A.Showing("faith"));
+    }
+
+    [Fact]
+    public void Duha_is_offered_between_sunrise_and_Dhuhr()
+    {
+        using var sim = new Sim(Monday.AddHours(3), s =>
+        {
+            s.Breaks.Enabled = false; s.Water.Enabled = false; s.Azkar.Enabled = false;
+            s.Faith.Enabled = true; s.Faith.QuranPages = 0; s.Faith.BedtimeMinutes = -1;
+        }, located: true);
+        var (from, until) = FaithCoach.DuhaWindow(sim.Prayers);
+        Assert.True(from > sim.Prayers.Sunrise && until < sim.Prayers.Dhuhr);
+        sim.Jump(from.AddMinutes(-3));
+        sim.Run(Min(2), () => Assert.False(sim.A.Showing("faith")));
+        Assert.True(sim.RunUntil("faith", Min(2)));
+    }
+
+    [Fact]
+    public void Reading_moves_the_page_on_and_counts_a_khatma()
+    {
+        var s = new Settings { Faith = { QuranPages = 20 }, State = { QuranPage = 600 } };
+        using var clock = Clock.Use(new FakeClock(Monday.AddHours(16)));
+        History.Init(s);
+        var coach = new FaithCoach(s, new Attention { Headless = true });
+        coach.ReadToday();
+        Assert.Equal(1, s.State.Khatmas);
+        Assert.Equal(16, s.State.QuranPage);                      // read 600..604 and 1..15: next is 16
+        Assert.Equal(Clock.Today, s.State.QuranDate);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(21, 1)]
+    [InlineData(22, 2)]
+    [InlineData(581, 29)]
+    [InlineData(582, 30)]
+    [InlineData(604, 30)]
+    public void Juz_of_a_page(int page, int juz) => Assert.Equal(juz, FaithCoach.Juz(page));
+
+    [Fact]
+    public void Wind_down_never_before_Isha()
+    {
+        var p = new PrayerDay(Monday.AddHours(5), Monday.AddHours(6.5), Monday.AddHours(12), Monday.AddHours(15), Monday.AddHours(17.5), Monday.AddHours(22));
+        var w = FaithCoach.WindDownWindow(p, Monday, 22 * 60);
+        Assert.NotNull(w);
+        Assert.Equal(Monday.AddHours(22).AddMinutes(20), w.Value.From);
+        Assert.Null(FaithCoach.WindDownWindow(p, Monday, -1));
+    }
+}

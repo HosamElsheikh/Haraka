@@ -4,23 +4,40 @@ using System.Runtime.InteropServices;
 
 namespace Haraka;
 
-/// <summary>Keeps the corner cards (water, prayer, azkar, stand-up) from sitting on top of each other.</summary>
+/// <summary>
+/// Keeps the corner cards (water, prayer, azkar, stand-up) from sitting on top of each other, and closes the gap when
+/// one goes away (the cards above slide down).
+/// </summary>
 public static class ToastStack
 {
-    static readonly List<Form> Open = new();
+    static readonly List<(Form Card, float K)> Open = new();
 
     /// <summary>How many corner cards are on screen (new nudges wait until the corner is clear).</summary>
-    public static int Count => Open.Count(f => !f.IsDisposed);
+    public static int Count => Open.Count(f => !f.Card.IsDisposed);
 
     /// <summary>Bottom-right position for a new card, above any cards already showing.</summary>
     public static Point Place(Form card, float k)
     {
+        Open.RemoveAll(o => o.Card.IsDisposed);   // previews that were never shown
+        Open.Add((card, k));
+        card.FormClosed += (_, _) => { Open.RemoveAll(o => ReferenceEquals(o.Card, card)); Restack(); };
+        return Spot(Open.Count - 1);
+    }
+
+    static Point Spot(int index)
+    {
         var wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 800);
+        var (card, k) = Open[index];
         int bottom = wa.Bottom - (int)(16 * k);
-        foreach (var o in Open.Where(f => !f.IsDisposed)) bottom -= o.Height + (int)(10 * k);
-        Open.Add(card);
-        card.FormClosed += (_, _) => Open.Remove(card);
+        for (int i = 0; i < index; i++)
+            if (!Open[i].Card.IsDisposed) bottom -= Open[i].Card.Height + (int)(10 * Open[i].K);
         return new Point(wa.Right - card.Width - (int)(16 * k), bottom - card.Height);
+    }
+
+    static void Restack()
+    {
+        for (int i = 0; i < Open.Count; i++)
+            if (!Open[i].Card.IsDisposed) Open[i].Card.Location = Spot(i);
     }
 }
 
@@ -28,7 +45,7 @@ public static class ToastStack
 /// A small card in the corner of the screen, in the same family as the water reminder: a title, a line or two of text,
 /// an illustration on the left and one or two buttons. Never takes keyboard focus, so it can't swallow what you're typing.
 /// </summary>
-public sealed class InfoToast : Form
+public sealed class InfoToast : Form, IExpiring
 {
     public sealed record Palette(Color Top, Color Bottom, Color Accent, Color Title, Color Body);
 
@@ -53,20 +70,20 @@ public sealed class InfoToast : Form
     readonly System.Windows.Forms.Timer _frame = new() { Interval = 33 };
     readonly Font _fTitle, _fBody, _fSmall, _fButton;
     readonly float _k;
-    readonly int _autoCloseSeconds;
     readonly int _h;   // card height in design pixels (158 = standard)
-    readonly Func<bool>? _keepOpen;
     int _hover = -1;
     double _closingAt = -1;
 
     /// <summary>Index of the button that was clicked; -1 if the card faded away on its own.</summary>
     public int Answer { get; private set; } = -1;
 
-    public InfoToast(Palette palette, string title, string body, string note, string[] buttons, ArtDrawer? art,
-                     int autoCloseSeconds = 60, Func<bool>? keepOpen = null, int height = 158)
+    /// <summary>
+    /// A corner card. How long it stays is up to whoever shows it (see <see cref="Attention"/>): it fades out when told
+    /// to (<see cref="Expire"/>), unanswered.
+    /// </summary>
+    public InfoToast(Palette palette, string title, string body, string note, string[] buttons, ArtDrawer? art, int height = 158)
     {
         _p = palette; _title = title; _body = body; _note = note; _labels = buttons; _art = art;
-        _autoCloseSeconds = autoCloseSeconds; _keepOpen = keepOpen;
         _k = DeviceDpi / 96f;
 
         Text = "Haraka";
@@ -121,15 +138,18 @@ public sealed class InfoToast : Form
     int S(float v) => (int)MathF.Round(v * _k);
     double Now => _clock.Elapsed.TotalSeconds;
 
+    /// <summary>Time's up: fade away without an answer.</summary>
+    public void Expire()
+    {
+        if (_closingAt >= 0 || IsDisposed) return;
+        if (!Visible) { Close(); return; }
+        _closingAt = Now;
+    }
+
     void OnFrame()
     {
         double t = Now;
-        if (_closingAt < 0)
-        {
-            Opacity = Math.Min(1, t / 0.25);
-            bool hold = _keepOpen?.Invoke() == true && t < 15 * 60;   // e.g. the athan is still playing
-            if (t > _autoCloseSeconds && !hold) _closingAt = t;
-        }
+        if (_closingAt < 0) Opacity = Math.Min(1, t / 0.25);
         else
         {
             double f = 1 - (t - _closingAt) / 0.3;
@@ -148,21 +168,21 @@ public sealed class InfoToast : Form
         static string At(int h, int m) => DateTime.Today.AddHours(h).AddMinutes(m).ToString("t");
         var cards = new (string File, InfoToast Card)[]
         {
-            ("prayer", new(Gold, L.Rtl ? "الظهر" : "Dhuhr  ·  الظهر", L.F("It's time for {0} prayer ({1}).", L.T("Dhuhr"), At(12, 3)), L.T("A bell chime plays until you pick an athan recording (tray menu)."), new[] { L.T("Stop athan") }, Crescent, 60)),
-            ("azkar-morning", new(Dawn, L.Rtl ? "أذكار الصباح" : "أذكار الصباح  ·  Morning azkar", L.T("A few minutes of morning remembrance. Read them now?"), "", new[] { L.T("Read now"), L.T("Later") }, Sun, 60)),
-            ("azkar-evening", new(Dawn, L.Rtl ? "أذكار المساء" : "أذكار المساء  ·  Evening azkar", L.T("A few minutes of evening remembrance. Read them now?"), "", new[] { L.T("Read now"), L.T("Later") }, Crescent, 60)),
-            ("break-soon", new(Mint, L.T("Break in 1 minute"), L.T("Finish your thought, then stand up."), "", new[] { L.T("Start now"), L.T("OK") }, Countdown(60), 60)),
-            ("standup", new(Mint, L.T("Stand up for a minute"), L.T("You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths."), "", new[] { L.T("Done"), L.T("Later") }, StandUpArt, 60)),
-            ("heads-up", new(Gold, L.Rtl ? L.F("{0} in {1} minutes", "الجمعة", 30) : L.F("{0} in {1} minutes", "Jumu'ah", 30) + "  ·  الجمعة", L.F("Dhuhr is at {0}. Time to get ready for Jumu'ah.", At(11, 42)), "", new[] { L.T("OK") }, Crescent, 60)),
-            ("audio-call", new(Mint, L.T("Audio-only call: stand up"), L.T("Your camera's off, so nobody sees you: stand or pace while you listen. It's the easiest movement of the day."), "", new[] { L.T("Standing"), L.T("Not now") }, WalkArt, 60)),
-            ("lunch", new(Dawn, L.T("Lunch time"), L.T("Step away from the screen for 20 minutes and eat away from your desk. Reminders pause while you're gone."), "", new[] { L.T("Going now"), L.T("In 15 min") }, PlateArt, 60)),
-            ("walk", new(Mint, L.T("A walk after lunch"), L.T("10 to 15 minutes of walking now blunts the blood-sugar rise after eating. Around the house, the stairs or outside.") + " " + L.F("It's {0}° out: nice for a few minutes outside.", 24), "", new[] { L.T("Walking"), L.T("Not today") }, WalkArt, 60, height: 176)),
-            ("eye-rest", new(Dawn, L.T("Eye rest  ·  20-20-20"), L.T("Look at something about 6 m (20 ft) away for 20 seconds, and blink a few times."), "", new[] { L.T("Done") }, EyeArt, 60)),
-            ("desk-check", new(Mint, L.T("Weekly desk check"), L.T("Top of the screen at eye level, about an arm's length away. Elbows near 90°, wrists straight. Feet flat, lower back supported. Window to the side, not behind the screen."), "", new[] { L.T("All good"), L.T("Later") }, MonitorArt, 60, height: 196)),
-            ("meetings-ahead", new(Mint, L.T("Meetings ahead: move now"), L.F("You're busy from {0} to {1}. Take your break now, while you have the gap?", At(14, 0), At(16, 30)), "", new[] { L.T("Break now"), L.T("Skip") }, StandUpArt, 60)),
-            ("wrap-up", new(Dawn, L.F("Workday done  ·  {0}", L.Day(DayOfWeek.Thursday)), L.F("{0} breaks", 11) + " · " + L.F("{0} active min", 24) + " · " + L.F("water {0} of {1} L", 1.7, 1.9) + " · " + L.T("workout done") + "\n" + L.F("This week: {0}, {1}, {2}.", L.F("{0} active min", 118), L.F("{0} breaks", 52), L.F("{0} workouts", 4)) + "\n" + L.F("{0}° out: a good time for a 20-minute walk outside.", 24), "", new[] { L.T("Done for today"), L.T("Working late") }, SunsetArt, 60, height: 214)),
-            ("still-working", new(Dawn, L.T("Still working?"), L.F("You're {0} past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.", L.F("{0} min", 45)), "", new[] { L.T("Wrapping up"), L.T("15 more min") }, SunsetArt, 60)),
-            ("iftar", new(Gold, L.Rtl ? "بعد الإفطار" : "After iftar  ·  الإفطار", L.T("Rehydrate gradually: a glass or two now, then a glass every hour or so until suhoor, rather than a lot at once."), "", new[] { L.T("OK") }, Crescent, 60)),
+            ("prayer", new(Gold, L.Rtl ? "الظهر" : "Dhuhr  ·  الظهر", L.F("It's time for {0} prayer ({1}).", L.T("Dhuhr"), At(12, 3)), L.T("A bell chime plays until you pick an athan recording (tray menu)."), new[] { L.T("Stop athan") }, Crescent)),
+            ("azkar-morning", new(Dawn, L.Rtl ? "أذكار الصباح" : "أذكار الصباح  ·  Morning azkar", L.T("A few minutes of morning remembrance. Read them now?"), "", new[] { L.T("Read now"), L.T("Later") }, Sun)),
+            ("azkar-evening", new(Dawn, L.Rtl ? "أذكار المساء" : "أذكار المساء  ·  Evening azkar", L.T("A few minutes of evening remembrance. Read them now?"), "", new[] { L.T("Read now"), L.T("Later") }, Crescent)),
+            ("break-soon", new(Mint, L.T("Break in 1 minute"), L.T("Finish your thought, then stand up."), "", new[] { L.T("Start now"), L.T("OK") }, Countdown(60))),
+            ("standup", new(Mint, L.T("Stand up for a minute"), L.T("You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths."), "", new[] { L.T("Done"), L.T("Later") }, StandUpArt)),
+            ("heads-up", new(Gold, L.Rtl ? L.F("{0} in {1} minutes", "الجمعة", 30) : L.F("{0} in {1} minutes", "Jumu'ah", 30) + "  ·  الجمعة", L.F("Dhuhr is at {0}. Time to get ready for Jumu'ah.", At(11, 42)), "", new[] { L.T("OK") }, Crescent)),
+            ("audio-call", new(Mint, L.T("Audio-only call: stand up"), L.T("Your camera's off, so nobody sees you: stand or pace while you listen. It's the easiest movement of the day."), "", new[] { L.T("Standing"), L.T("Not now") }, WalkArt)),
+            ("lunch", new(Dawn, L.T("Lunch time"), L.T("Step away from the screen for 20 minutes and eat away from your desk. Reminders pause while you're gone."), "", new[] { L.T("Going now"), L.T("In 15 min") }, PlateArt)),
+            ("walk", new(Mint, L.T("A walk after lunch"), L.T("10 to 15 minutes of walking now blunts the blood-sugar rise after eating. Around the house, the stairs or outside.") + " " + L.F("It's {0}° out: nice for a few minutes outside.", 24), "", new[] { L.T("Walking"), L.T("Not today") }, WalkArt, height: 176)),
+            ("eye-rest", new(Dawn, L.T("Eye rest  ·  20-20-20"), L.T("Look at something about 6 m (20 ft) away for 20 seconds, and blink a few times."), "", new[] { L.T("Done") }, EyeArt)),
+            ("desk-check", new(Mint, L.T("Weekly desk check"), L.T("Top of the screen at eye level, about an arm's length away. Elbows near 90°, wrists straight. Feet flat, lower back supported. Window to the side, not behind the screen."), "", new[] { L.T("All good"), L.T("Later") }, MonitorArt, height: 196)),
+            ("meetings-ahead", new(Mint, L.T("Meetings ahead: move now"), L.F("You're busy from {0} to {1}. Take your break now, while you have the gap?", At(14, 0), At(16, 30)), "", new[] { L.T("Break now"), L.T("Skip") }, StandUpArt)),
+            ("wrap-up", new(Dawn, L.F("Workday done  ·  {0}", L.Day(DayOfWeek.Thursday)), L.F("{0} breaks", 11) + " · " + L.F("{0} active min", 24) + " · " + L.F("water {0} of {1} L", 1.7, 1.9) + " · " + L.T("workout done") + "\n" + L.F("This week: {0}, {1}, {2}.", L.F("{0} active min", 118), L.F("{0} breaks", 52), L.F("{0} workouts", 4)) + "\n" + L.F("{0}° out: a good time for a 20-minute walk outside.", 24), "", new[] { L.T("Done for today"), L.T("Working late") }, SunsetArt, height: 214)),
+            ("still-working", new(Dawn, L.T("Still working?"), L.F("You're {0} past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.", L.F("{0} min", 45)), "", new[] { L.T("Wrapping up"), L.T("15 more min") }, SunsetArt)),
+            ("iftar", new(Gold, L.Rtl ? "بعد الإفطار" : "After iftar  ·  الإفطار", L.T("Rehydrate gradually: a glass or two now, then a glass every hour or so until suhoor, rather than a lot at once."), "", new[] { L.T("OK") }, Crescent)),
         };
         foreach (var (file, card) in cards)
         {
@@ -256,6 +276,42 @@ public sealed class InfoToast : Form
             float r0 = r * 1.45f, r1 = r * (i % 2 == 0 ? 2.1f : 1.8f);
             g.DrawLine(ray, c.X + r0 * MathF.Cos(ang), c.Y + r0 * MathF.Sin(ang), c.X + r1 * MathF.Cos(ang), c.Y + r1 * MathF.Sin(ang));
         }
+    }
+
+    /// <summary>The app's own icon (messages from Haraka itself, the status card).</summary>
+    public static ArtDrawer Logo(AppIcon.Kind kind) => (g, a, t, accent) =>
+    {
+        float d = Math.Min(a.Width, a.Height) * 0.62f;
+        using var bmp = AppIcon.Render(Math.Max(16, (int)d), kind);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.DrawImage(bmp, a.Left + (a.Width - d) / 2, a.Top + (a.Height - d) / 2 + 2 * MathF.Sin(t * 1.2f), d, d);
+    };
+
+    /// <summary>An open book whose pages turn slowly (the daily Quran reading).</summary>
+    public static void BookArt(Graphics g, RectangleF a, float t, Color accent)
+    {
+        var c = new PointF(a.Left + a.Width / 2, a.Top + a.Height * 0.55f);
+        float w = a.Width * 0.38f, h = a.Height * 0.36f, lift = h * 0.12f;
+        using var pen = new Pen(accent, Math.Max(2f, w * 0.06f)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+        foreach (int side in new[] { -1, 1 })
+        {
+            using var page = new GraphicsPath();
+            page.AddBezier(c.X, c.Y - h / 2, c.X + side * w * 0.4f, c.Y - h / 2 - lift, c.X + side * w * 0.8f, c.Y - h / 2 - lift, c.X + side * w, c.Y - h / 2);
+            page.AddLine(c.X + side * w, c.Y - h / 2, c.X + side * w, c.Y + h / 2);
+            page.AddBezier(c.X + side * w, c.Y + h / 2, c.X + side * w * 0.8f, c.Y + h / 2 - lift, c.X + side * w * 0.4f, c.Y + h / 2 - lift, c.X, c.Y + h / 2);
+            page.CloseFigure();
+            g.DrawPath(pen, page);
+            using var line = new Pen(Color.FromArgb(150, accent), pen.Width * 0.5f);
+            for (int i = 1; i <= 3; i++)
+            {
+                float y = c.Y - h / 2 + h * i / 4.2f;
+                g.DrawLine(line, c.X + side * w * 0.18f, y, c.X + side * w * 0.82f, y);
+            }
+        }
+        // A page turning, back and forth.
+        float turn = MathF.Sin(t * 0.9f);
+        using var turning = new Pen(Color.FromArgb(200, accent), pen.Width * 0.8f);
+        g.DrawBezier(turning, c.X, c.Y + h / 2, c.X + turn * w * 0.3f, c.Y, c.X + turn * w * 0.6f, c.Y - h / 2 - lift * 2, c.X + turn * w * 0.9f, c.Y - h / 2);
     }
 
     /// <summary>The overhead-reach figure from the exercise list (stand-up reminder during meetings).</summary>

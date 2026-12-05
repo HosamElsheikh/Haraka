@@ -129,7 +129,7 @@ public static class AthanPlayer
     /// The recording to use: the one picked in the tray menu, else athan.mp3/.wav/.wma in the settings folder or next to
     /// the exe, else the recording built into the exe (unpacked to the settings folder the first time).
     /// </summary>
-    public static string? FindFile(Settings s)
+    public static string? FindFile(IPrayerSettings s)
     {
         if (s.Prayers.AthanFile.Length > 0 && File.Exists(s.Prayers.AthanFile)) return s.Prayers.AthanFile;
         foreach (var dir in new[] { Settings.Folder, AppContext.BaseDirectory })
@@ -169,7 +169,7 @@ public static class AthanPlayer
     {
         get
         {
-            if (_chime) return DateTime.Now < _chimeEnds;
+            if (_chime) return Clock.Now < _chimeEnds;
             if (!_open) return false;
             var sb = new StringBuilder(64);
             return mciSendString("status athan mode", sb, sb.Capacity, IntPtr.Zero) == 0 && sb.ToString() == "playing";
@@ -185,9 +185,10 @@ public static class AthanPlayer
     /// seconds of the recording (your meeting length), fading out over the last 1.5 s.
     /// </summary>
     /// <returns>true if it is playing a recording, false if it fell back to the chime.</returns>
-    public static bool Play(Settings s, bool meeting)
+    public static bool Play(IPrayerSettings s, bool meeting)
     {
         Stop();
+        if (Sounds.Silent) return false;
         var file = FindFile(s);
         if (file is not null && Open(file))
         {
@@ -206,7 +207,7 @@ public static class AthanPlayer
         }
         Sounds.PlayPrayerChime(quiet: meeting);
         _chime = true;
-        _chimeEnds = DateTime.Now.AddSeconds(meeting ? 3 : 9);
+        _chimeEnds = Clock.Now.AddSeconds(meeting ? 3 : 9);
         return false;
     }
 
@@ -235,7 +236,7 @@ public static class AthanPlayer
     }
 
     /// <summary>Haraka.exe --athan-check: opens the recording exactly as at prayer time (without playing it) and reports it.</summary>
-    public static string Check(Settings s)
+    public static string Check(IPrayerSettings s)
     {
         var file = FindFile(s);
         if (file is null) return "No athan recording found: the bell chime would play.";
@@ -279,21 +280,21 @@ public sealed class PrayerCoach : IFeature
     };
     static readonly TimeSpan Window = TimeSpan.FromMinutes(3);
 
-    readonly Settings _s;
-    InfoToast? _toast;
+    readonly IPrayerSettings _s;
     PrayerDay? _day;
     string _dayKey = "";
 
     public event Action? Changed;
 
     readonly Attention _attention;
+    const string CardKey = "prayer", HeadsUpKey = "prayer-soon";
 
-    public PrayerCoach(Settings s, Attention attention)
+    public PrayerCoach(IPrayerSettings s, Attention attention)
     {
         _s = s; _attention = attention;
     }
 
-    static string Today => DateTime.Now.ToString("yyyy-MM-dd");
+    static string Today => Clock.Now.ToString("yyyy-MM-dd");
 
     /// <summary>Where the times are for: the location the water reminders found (or the city you typed there).</summary>
     public string PlaceName => _s.Location.Place.Length > 0 ? _s.Location.Place : L.T("not found yet (needs an internet connection once)");
@@ -308,7 +309,7 @@ public sealed class PrayerCoach : IFeature
         string key = $"{Today}|{_s.Location.Lat:0.###}|{_s.Location.Lon:0.###}|{method.Name}";
         if (_day is null || key != _dayKey)
         {
-            var now = DateTime.Now;
+            var now = Clock.Now;
             _day = PrayerTimes.Compute(now, _s.Location.Lat, _s.Location.Lon, TimeZoneInfo.Local.GetUtcOffset(now), method);
             _dayKey = key;
         }
@@ -319,7 +320,7 @@ public sealed class PrayerCoach : IFeature
     public (Prayer Prayer, DateTime At)? Next()
     {
         if (TodayTimes() is not PrayerDay day) return null;
-        var now = DateTime.Now;
+        var now = Clock.Now;
         foreach (var p in Enum.GetValues<Prayer>())
             if (day[p] > now) return (p, day[p]);
         return null;
@@ -353,7 +354,7 @@ public sealed class PrayerCoach : IFeature
     public bool PrayerWithin(TimeSpan span)
     {
         if (TodayTimes() is not PrayerDay day) return false;
-        var now = DateTime.Now;
+        var now = Clock.Now;
         return Enum.GetValues<Prayer>().Any(p => Enabled(p) && day[p] > now && day[p] - now <= span);
     }
 
@@ -365,7 +366,6 @@ public sealed class PrayerCoach : IFeature
         return TimeSpan.FromMinutes(Math.Max(0, min));
     }
 
-    InfoToast? _headsUp;
     readonly HashSet<Prayer> _headsUpDone = new();
     string _headsUpDay = "";
 
@@ -374,11 +374,11 @@ public sealed class PrayerCoach : IFeature
     {
         bool quiet = m.Quiet;
         if (!_s.Prayers.Athan || TodayTimes() is not PrayerDay day) return;
-        var now = DateTime.Now;
+        var now = Clock.Now;
         if (_headsUpDay != Today) { _headsUpDay = Today; _headsUpDone.Clear(); }
 
-        // The heads-up: "Dhuhr in 10 minutes", so you can wrap up a call or a task.
-        if (_toast is null && _headsUp is null && !m.InGame)   // no heads-up card over a game
+        // The heads-up: "Dhuhr in 10 minutes", so you can wrap up a call or a task. Never over a game or a presentation.
+        if (!_attention.Showing(CardKey) && !_attention.Showing(HeadsUpKey) && !m.Hidden)
             foreach (var p in Enum.GetValues<Prayer>())
             {
                 if (!Enabled(p) || _headsUpDone.Contains(p) || Done(p)) continue;
@@ -386,13 +386,12 @@ public sealed class PrayerCoach : IFeature
                 var left = day[p] - now;
                 if (lead > TimeSpan.Zero && left <= lead && left > TimeSpan.FromMinutes(1))
                 {
-                    _headsUpDone.Add(p);
-                    HeadsUp(p, day[p], left, quiet);
+                    _attention.Want(HeadsUp(p, day[p], left, quiet));
                     break;
                 }
             }
 
-        if (_toast is not null) return;
+        if (_attention.Showing(CardKey)) return;
         foreach (var p in Enum.GetValues<Prayer>())
         {
             if (!Enabled(p) || Done(p)) continue;
@@ -400,61 +399,76 @@ public sealed class PrayerCoach : IFeature
             if (now >= at && now - at <= Window)
             {
                 MarkDone(p);
-                _headsUp?.Close();   // the heads-up has done its job
-                if (m.InGame) AthanPlayer.Play(_s, meeting: true);   // in a game: the short, quiet athan, and no card
+                if (m.Hidden) AthanPlayer.Play(_s, meeting: true);   // a game or a presentation: the short, quiet athan, and no card
                 else Announce(p, at, quiet, test: false);
                 return;
             }
         }
     }
 
-    void HeadsUp(Prayer p, DateTime at, TimeSpan left, bool quiet)
+    /// <summary>Cards stay this long, then go by themselves. The athan carries on (stop it from the card or the menu).</summary>
+    internal static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(90), HeadsUpLifetime = TimeSpan.FromSeconds(45);
+
+    CardRequest HeadsUp(Prayer p, DateTime at, TimeSpan left, bool quiet) => new()
     {
-        int minutes = (int)Math.Round(left.TotalMinutes);
-        string name = Name(p, at);
-        string body = name == "Jumu'ah"
-            ? L.F("Dhuhr is at {0}. Time to get ready for Jumu'ah.", at.ToString("t"))
-            : L.F("At {0}. A good moment to wrap up what you're doing.", at.ToString("t"));
-        if (quiet) body += " " + L.T("You're in a meeting: plan your exit.");
-        if (!quiet) Sounds.PlayAzkarChime();
-        string heading = L.F("{0} in {1} minutes", Shown(p, at), minutes) + (L.Rtl ? "" : $"  ·  {ArabicName(p, at)}");
-        _headsUp = _attention.Track(new InfoToast(InfoToast.Gold, heading, body, "",
-            new[] { L.T("OK") }, InfoToast.Crescent, autoCloseSeconds: 45), Priority.Urgent);
-        _headsUp.FormClosed += (_, _) => _headsUp = null;
-        _headsUp.Show();
-    }
+        Key = HeadsUpKey,
+        Priority = Priority.Urgent,
+        Lifetime = HeadsUpLifetime,
+        Create = () =>
+        {
+            int minutes = (int)Math.Round(left.TotalMinutes);
+            string body = Name(p, at) == "Jumu'ah"
+                ? L.F("Dhuhr is at {0}. Time to get ready for Jumu'ah.", at.ToString("t"))
+                : L.F("At {0}. A good moment to wrap up what you're doing.", at.ToString("t"));
+            if (quiet) body += " " + L.T("You're in a meeting: plan your exit.");
+            string heading = L.F("{0} in {1} minutes", Shown(p, at), minutes) + (L.Rtl ? "" : $"  ·  {ArabicName(p, at)}");
+            return new InfoToast(InfoToast.Gold, heading, body, "", new[] { L.T("OK") }, InfoToast.Crescent);
+        },
+        Shown = _ =>
+        {
+            _headsUpDone.Add(p);
+            if (!quiet) Sounds.PlayAzkarChime();
+        },
+    };
 
     /// <summary>Tray menu → Test: sounds the athan now (meeting: the quiet, short version) to check volume and length.</summary>
-    public void Test(bool meeting = false)
-    {
-        _toast?.Close();   // a test (or prayer) card still open: replace it, so picking another length re-tests straight away
-        Announce(Prayer.Dhuhr, DateTime.Now, quiet: meeting, test: true);
-    }
+    public void Test(bool meeting = false) => Announce(Prayer.Dhuhr, Clock.Now, quiet: meeting, test: true);
 
-    public void Close() { _headsUp?.Close(); _toast?.Close(); AthanPlayer.Stop(); }
+    public void Close() => AthanPlayer.Stop();
+
+    /// <summary>The regular sunnah prayers (ar-rawatib) that go with a prayer, or "".</summary>
+    internal static string Sunnah(Prayer p, DateTime day) => p switch
+    {
+        Prayer.Fajr => L.T("Sunnah: 2 rak'ahs before."),
+        Prayer.Dhuhr when day.DayOfWeek != DayOfWeek.Friday => L.T("Sunnah: 4 rak'ahs before, 2 after."),
+        Prayer.Maghrib or Prayer.Isha => L.T("Sunnah: 2 rak'ahs after."),
+        _ => "",
+    };
 
     void Announce(Prayer p, DateTime at, bool quiet, bool test)
     {
-        if (_toast is not null) return;
-        string name = Name(p, at);
         bool hasRecording = AthanPlayer.FindFile(_s) is not null;
         AthanPlayer.Play(_s, meeting: quiet);   // a recording, or the chime if there is none
 
         string body = test ? (quiet ? L.T("Test of the meeting athan (quiet, first takbir only).") : L.T("This is a test of the athan sound."))
             : L.F("It's time for {0} prayer ({1}).", Shown(p, at), at.ToString("t"));
         if (quiet && !test) body += " " + L.T("Quiet and short: you're in a meeting.");
+        if (!test && _s.Faith.Enabled && _s.Faith.Sunnah && Sunnah(p, at) is { Length: > 0 } sunnah) body += " " + sunnah;
         string note = !hasRecording ? L.T("A bell chime plays until you pick an athan recording (tray menu).") : "";
 
-        _toast = _attention.Track(new InfoToast(InfoToast.Gold, Title(p, at), body, note,
-            new[] { L.T("Stop athan") }, InfoToast.Crescent, autoCloseSeconds: 60,
-            keepOpen: () => AthanPlayer.IsPlaying), Priority.Urgent);
-        _toast.FormClosed += (_, _) =>
+        // Urgent and due at its exact time: shown now (a test replaces the card that is up).
+        _attention.Show(new CardRequest
         {
-            _toast = null;
-            AthanPlayer.Stop();
-            Changed?.Invoke();
-        };
-        _toast.Show();
+            Key = CardKey,
+            Priority = Priority.Urgent,
+            Lifetime = CardLifetime,
+            Create = () => new InfoToast(InfoToast.Gold, Title(p, at), body, note, new[] { L.T("Stop athan") }, InfoToast.Crescent),
+            Shown = card => card.FormClosed += (_, _) =>
+            {
+                if (((InfoToast)card).Answer == 0) AthanPlayer.Stop();   // "Stop athan"; left alone, the card goes and the athan plays on
+                Changed?.Invoke();
+            },
+        });
     }
 
     /// <summary>"iftar in 2 h 13 min" while fasting, and the next prayer ("Dhuhr 11:42 AM").</summary>
@@ -508,6 +522,7 @@ public sealed class PrayerCoach : IFeature
         });
         var chime = new ToolStripMenuItem(L.T("Use the built-in chime instead"), null, (_, _) => { _s.Prayers.AthanFile = ""; _s.Save(); });
         var test = new ToolStripMenuItem(L.T("Test the athan now"), null, (_, _) => Test());
+        var stop = new ToolStripMenuItem(L.T("Stop athan"), null, (_, _) => AthanPlayer.Stop());
 
         // In a meeting: quiet, and only the opening "الله أكبر الله أكبر" (the first few seconds of the recording).
         var inMeeting = new ToolStripMenuItem(L.T("Athan in meetings"));
@@ -556,7 +571,7 @@ public sealed class PrayerCoach : IFeature
         {
             next, place, new ToolStripSeparator(),
             times[0], sunrise, times[1], times[2], times[3], times[4], new ToolStripSeparator(),
-            athanOn, which, method, file, chime, test, inMeeting, headsUp, new ToolStripSeparator(),
+            stop, athanOn, which, method, file, chime, test, inMeeting, headsUp, new ToolStripSeparator(),
         });
         root.DropDownOpening += (_, _) =>
         {
@@ -568,6 +583,7 @@ public sealed class PrayerCoach : IFeature
             foreach (var p in Enum.GetValues<Prayer>()) times[(int)p].Text = day is null ? L.T(p.ToString()) : $"{L.T(p.ToString()),-8} {day[p]:t}";
             sunrise.Text = day is null ? L.T("Sunrise") : $"{L.T("Sunrise"),-8} {day.Sunrise:t}";
             athanOn.Checked = _s.Prayers.Athan;
+            stop.Visible = AthanPlayer.IsPlaying;
             chime.Enabled = _s.Prayers.AthanFile.Length > 0;
             file.Text = AthanPlayer.FindFile(_s) is string f ? L.F("Athan recording: {0} (change…)", Path.GetFileName(f)) : L.T("Choose athan recording…");
         };

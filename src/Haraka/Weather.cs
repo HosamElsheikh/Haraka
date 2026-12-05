@@ -121,7 +121,7 @@ public static class WeatherService
                 feels,
                 cur.GetProperty("relative_humidity_2m").GetDouble(),
                 max,
-                DateTime.Now,
+                Clock.Now,
                 cur.TryGetProperty("weather_code", out var code) && code.ValueKind == JsonValueKind.Number ? code.GetInt32() : -1,
                 !cur.TryGetProperty("is_day", out var day) || day.ValueKind != JsonValueKind.Number || day.GetInt32() == 1);
         });

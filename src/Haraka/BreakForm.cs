@@ -38,7 +38,7 @@ public sealed class BreakForm : Form
         public readonly Button[] Buttons = new Button[3];
     }
 
-    readonly Settings _settings;
+    readonly ITrainingSettings _settings;
     readonly List<RatingRow> _ratings = new();
     bool _committed;
 
@@ -57,7 +57,7 @@ public sealed class BreakForm : Form
 
     readonly BreakKind _kind;
 
-    public BreakForm(Settings settings, bool canSnooze, BreakKind kind)
+    public BreakForm(ITrainingSettings settings, bool canSnooze, BreakKind kind)
     {
         _k = DeviceDpi / 96f;
         _sitMinutes = settings.Breaks.SitMinutes;
@@ -141,7 +141,7 @@ public sealed class BreakForm : Form
         Shot("4-finish");
     }
 
-    void BuildSteps(Settings s)
+    void BuildSteps(ITrainingSettings s)
     {
         int total = Math.Max(60, s.Breaks.BreakMinutes * 60);
         int used = 0;
@@ -196,6 +196,14 @@ public sealed class BreakForm : Form
 
     /// <summary>Seconds actually spent on exercises (not the "get ready" or switch-sides pauses, nor the walk).</summary>
     public int ExerciseSeconds => (int)_exerciseSeconds;
+
+    /// <summary>The day simulator plays you: ends the break as if you had pressed a button after this much exercise.</summary>
+    internal void Finish(BreakResult result, int exerciseSeconds)
+    {
+        Result = result;
+        _exerciseSeconds = exerciseSeconds;
+        Close();
+    }
     double _exerciseSeconds;
 
     void CountCurrentStep()

@@ -14,7 +14,7 @@ public static class WorkWeek
     static readonly string[] FriSatRegions = { "EG", "SA", "KW", "QA", "BH", "OM", "JO", "IQ", "YE", "DZ", "LY", "SY", "IL", "PS", "SD" };
 
     /// <summary>From the country of your location (or, until that's known, Windows' region setting).</summary>
-    public static int Auto(Settings s)
+    public static int Auto(IWorkWeekSettings s)
     {
         string place = s.Location.Place;
         string country = place.Contains(',') ? place[(place.LastIndexOf(',') + 1)..].Trim() : place.Trim();
@@ -23,8 +23,8 @@ public static class WorkWeek
         catch { return MonToFri; }
     }
 
-    public static int Mask(Settings s) => s.Workday.Days >= 0 ? s.Workday.Days : Auto(s);
-    public static bool IsWorkday(Settings s, DateTime day) => (Mask(s) & (1 << (int)day.DayOfWeek)) != 0;
+    public static int Mask(IWorkWeekSettings s) => s.Workday.Days >= 0 ? s.Workday.Days : Auto(s);
+    public static bool IsWorkday(IWorkWeekSettings s, DateTime day) => (Mask(s) & (1 << (int)day.DayOfWeek)) != 0;
 }
 
 /// <summary>Ramadan: from the Umm al-Qura calendar (Automatic), or switched on / off by hand for local moon sighting.</summary>
@@ -44,7 +44,7 @@ public static class Ramadan
     /// A day you fast: Ramadan, a day you said "I'm fasting today", or Monday / Thursday if you fast those. Between Fajr
     /// and Maghrib: no water reminders, fewer and lighter breaks, no end-of-day workout, no lunch reminder.
     /// </summary>
-    public static bool IsFastDay(Settings s, DateTime day)
+    public static bool IsFastDay(IFastingSettings s, DateTime day)
     {
         if (IsRamadan(day, s.Routine.RamadanMode)) return true;
         string d = day.ToString("yyyy-MM-dd");
@@ -54,7 +54,7 @@ public static class Ramadan
     }
 
     /// <summary>Tray → Fasting mode → "I'm fasting today": switches today on or off (a Monday / Thursday too).</summary>
-    public static void ToggleToday(Settings s, DateTime day)
+    public static void ToggleToday(IFastingSettings s, DateTime day)
     {
         string d = day.ToString("yyyy-MM-dd");
         bool on = IsFastDay(s, day);
@@ -76,13 +76,12 @@ public static class Ramadan
 /// </summary>
 public sealed class DayCoach : IFeature
 {
-    readonly Settings _s;
+    readonly IDaySettings _s;
     readonly CalendarFeed _calendar;
     readonly Attention _attention;
     readonly IBreaks _breaks;
     readonly WaterCoach _water;
-    readonly Action<string, string> _notify;
-    InfoToast? _card;
+    readonly Func<bool> _breaksOn;
 
     // Per-day state (reset at midnight).
     string _day = "";
@@ -91,20 +90,21 @@ public sealed class DayCoach : IFeature
     DateTime _lunchNext = DateTime.MinValue, _deskNext = DateTime.MinValue;
     DateTime? _lunchStart, _nextStop;
     DateTime _audioCallFor = DateTime.MinValue, _busyRunFor = DateTime.MinValue;
-    DateTime _eyeSince = DateTime.Now;
+    DateTime _eyeSince = Clock.Now;
 
     static readonly TimeSpan EyeInterval = TimeSpan.FromMinutes(20);
 
     public event Action? Changed;
 
-    public DayCoach(Settings s, CalendarFeed calendar, Attention attention, IBreaks breaks, WaterCoach water, Action<string, string> notify)
+    /// <param name="breaksOn">Exercise breaks are switched on (no "take your break in the gap" card otherwise).</param>
+    public DayCoach(IDaySettings s, CalendarFeed calendar, Attention attention, IBreaks breaks, WaterCoach water, Func<bool>? breaksOn = null)
     {
-        _s = s; _calendar = calendar; _attention = attention; _breaks = breaks; _water = water; _notify = notify;
+        _s = s; _calendar = calendar; _attention = attention; _breaks = breaks; _water = water; _breaksOn = breaksOn ?? (() => true);
         _breaks.Ended += o => { if (o.Result == BreakResult.Completed) RestedEyes(); };
     }
 
     static string Iso(DateTime d) => $"{ISOWeek.GetYear(d)}-W{ISOWeek.GetWeekOfYear(d):00}";
-    static string TodayString => DateTime.Now.ToString("yyyy-MM-dd");
+    static string TodayString => Clock.Now.ToString("yyyy-MM-dd");
 
     void RollDay(DateTime now)
     {
@@ -118,7 +118,7 @@ public sealed class DayCoach : IFeature
     }
 
     /// <summary>A break (or a stand-up) just happened: the eye-rest clock starts over.</summary>
-    public void RestedEyes() => _eyeSince = DateTime.Now;
+    public void RestedEyes() => _eyeSince = Clock.Now;
 
     /// <summary>You stood up for a call or a walk: the sit timer starts over and so does the eye-rest clock.</summary>
     void StoodUp()
@@ -158,62 +158,65 @@ public sealed class DayCoach : IFeature
         // The eye-rest clock counts continuous screen time; looking away from the PC for a minute resets it.
         if (m.Idle >= TimeSpan.FromSeconds(60) || m.BreakOpen) _eyeSince = now;
 
-        if (_card is not null || !m.AtDesk) return;
+        if (!_s.Routine.Enabled || _attention.Showing(CardKey) || !m.AtDesk) return;
         int nowMin = m.Minutes;
+
+        // Each branch asks for at most one card (the arbiter decides whether it shows now). What a card changes here
+        // (asked today, shown this week...) happens once it is really on screen.
 
         // ----- Ramadan (every day) -----
         if (m.Ramadan && m.Prayers is PrayerDay p)
         {
             if (!_iftarWaterShown && now >= p.Maghrib.AddMinutes(20) && now < p.Maghrib.AddHours(3) && _attention.May(Priority.Important, m))
             {
-                _iftarWaterShown = true;
-                Show(new InfoToast(InfoToast.Gold, L.Rtl ? "بعد الإفطار" : "After iftar  ·  الإفطار",
+                Show(Priority.Important, 60, () => new InfoToast(InfoToast.Gold, L.Rtl ? "بعد الإفطار" : "After iftar  ·  الإفطار",
                     L.T("Rehydrate gradually: a glass or two now, then a glass every hour or so until suhoor, rather than a lot at once."),
-                    "", new[] { L.T("OK") }, InfoToast.Crescent, autoCloseSeconds: 60), Priority.Important, _ => { });
+                    "", new[] { L.T("OK") }, InfoToast.Crescent), shown: () => _iftarWaterShown = true);
                 return;
             }
             if (m.Workday && !_iftarWorkoutShown && _s.State.FinisherDate != _day && now >= p.Maghrib.AddMinutes(90) && now < p.Maghrib.AddHours(4)
                 && _attention.May(Priority.Important, m))
             {
-                _iftarWorkoutShown = true;
-                Show(new InfoToast(InfoToast.Mint, L.T("Light workout after iftar?"),
+                Show(Priority.Important, 90, () => new InfoToast(InfoToast.Mint, L.T("Light workout after iftar?"),
                     L.T("In Ramadan the end-of-day workout moves here, once you've eaten and rested. Go easy: answer \"Hard\" if it is."),
-                    "", new[] { L.T("Start"), L.T("Not today") }, InfoToast.StandUpArt, autoCloseSeconds: 90), Priority.Important,
-                    a => { if (a == 0) _breaks.Start(BreakKind.Finisher); });
+                    "", new[] { L.T("Start"), L.T("Not today") }, InfoToast.StandUpArt),
+                    shown: () => _iftarWorkoutShown = true,
+                    answered: a => { if (a == 0) _breaks.Start(BreakKind.Finisher); });
                 return;
             }
         }
 
         if (!m.Workday || m.DayClosed) return;
 
-        // ----- In a meeting: only the "stand while you listen" suggestion -----
+        // ----- In a call: only the "stand while you listen" suggestion -----
         if (m.Meeting)
         {
             if (_s.Routine.StandOnCalls && !m.CameraOn && m.MeetingStarted != _audioCallFor && now - m.MeetingStarted >= TimeSpan.FromMinutes(3)
                 && _attention.May(Priority.Ambient, m, meetingCard: true))
             {
-                _audioCallFor = m.MeetingStarted;
-                Show(new InfoToast(InfoToast.Mint, L.T("Audio-only call: stand up"),
+                var call = m.MeetingStarted;
+                Show(Priority.Ambient, 45, () => new InfoToast(InfoToast.Mint, L.T("Audio-only call: stand up"),
                     L.T("Your camera's off, so nobody sees you: stand or pace while you listen. It's the easiest movement of the day."),
-                    "", new[] { L.T("Standing"), L.T("Not now") }, InfoToast.WalkArt, autoCloseSeconds: 45), Priority.Ambient,
-                    a => { if (a == 0) StoodUp(); });
+                    "", new[] { L.T("Standing"), L.T("Not now") }, InfoToast.WalkArt),
+                    meetingCard: true, shown: () => _audioCallFor = call,
+                    answered: a => { if (a == 0) StoodUp(); });
             }
             return;
         }
 
         // ----- A run of meetings coming up: take the break in the gap before it -----
-        if (_calendar.Configured && _calendar.Next(now) is BusyBlock next && _attention.May(Priority.Important, m))
+        if (_breaksOn() && _calendar.Configured && _calendar.Next(now) is BusyBlock next && _attention.May(Priority.Important, m))
         {
             var until = next.Start - now;
             var run = _calendar.RunFrom(next);
             if (until > TimeSpan.FromMinutes(5) && until <= TimeSpan.FromMinutes(15) && run.End - run.Start >= TimeSpan.FromMinutes(60)
                 && _breaks.SinceLastBreak >= TimeSpan.FromMinutes(10) && _breaks.Remaining > TimeSpan.FromMinutes(5) && _busyRunFor != run.Start)
             {
-                _busyRunFor = run.Start;
-                Show(new InfoToast(InfoToast.Mint, L.T("Meetings ahead: move now"),
+                Show(Priority.Important, 60, () => new InfoToast(InfoToast.Mint, L.T("Meetings ahead: move now"),
                     L.F("You're busy from {0} to {1}. Take your break now, while you have the gap?", run.Start.ToString("t"), run.End.ToString("t")),
-                    "", new[] { L.T("Break now"), L.T("Skip") }, InfoToast.StandUpArt, autoCloseSeconds: 60), Priority.Important,
-                    a => { if (a == 0) _breaks.Start(null); });
+                    "", new[] { L.T("Break now"), L.T("Skip") }, InfoToast.StandUpArt),
+                    shown: () => _busyRunFor = run.Start,
+                    answered: a => { if (a == 0) _breaks.Start(null); });
                 return;
             }
         }
@@ -221,21 +224,20 @@ public sealed class DayCoach : IFeature
         // ----- End of the workday -----
         if (_s.Routine.WrapUp && !_wrapShown && nowMin >= _s.Workday.EndMinutes && nowMin < _s.Workday.EndMinutes + 240 && _attention.May(Priority.Important, m))
         {
-            _wrapShown = true;
             ShowWrapUp(m);
             return;
         }
         if (_s.Routine.WrapUp && _wrapShown && _nextStop is DateTime stopAt && now >= stopAt && _stopNudges < 3 && _attention.May(Priority.Important, m))
         {
-            _stopNudges++;
             int over = Math.Max(1, nowMin - _s.Workday.EndMinutes);
-            Show(new InfoToast(InfoToast.Dawn, L.T("Still working?"),
+            Show(Priority.Important, 90, () => new InfoToast(InfoToast.Dawn, L.T("Still working?"),
                 L.F("You're {0} past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.", Duration(over)),
-                "", new[] { L.T("Wrapping up"), L.T("15 more min") }, InfoToast.SunsetArt, autoCloseSeconds: 90), Priority.Important,
-                a =>
+                "", new[] { L.T("Wrapping up"), L.T("15 more min") }, InfoToast.SunsetArt),
+                shown: () => _stopNudges++,
+                answered: a =>
                 {
                     if (a == 0) { _nextStop = null; CloseDay(); }
-                    else _nextStop = DateTime.Now.AddMinutes(a == 1 ? 15 : 30);
+                    else _nextStop = Clock.Now.AddMinutes(a == 1 ? 15 : 30);
                 });
             return;
         }
@@ -244,32 +246,33 @@ public sealed class DayCoach : IFeature
         if (!m.Ramadan && !m.Fasting && _s.Workday.LunchMinutes >= 0 && !_lunchDone && _lunchAsks < 3 && nowMin >= _s.Workday.LunchMinutes && nowMin < _s.Workday.LunchMinutes + 120
             && now >= _lunchNext && _attention.May(Priority.Important, m))
         {
-            _lunchAsks++;
-            Show(new InfoToast(InfoToast.Dawn, L.T("Lunch time"),
+            Show(Priority.Important, 60, () => new InfoToast(InfoToast.Dawn, L.T("Lunch time"),
                 L.T("Step away from the screen for 20 minutes and eat away from your desk. Reminders pause while you're gone."),
-                "", new[] { L.T("Going now"), L.T("In 15 min") }, InfoToast.PlateArt, autoCloseSeconds: 60), Priority.Important,
-                a =>
+                "", new[] { L.T("Going now"), L.T("In 15 min") }, InfoToast.PlateArt),
+                shown: () => _lunchAsks++,
+                answered: a =>
                 {
                     if (a == 0)
                     {
                         _lunchDone = true;
-                        _lunchStart = DateTime.Now;
+                        _lunchStart = Clock.Now;
                         _breaks.Hold(TimeSpan.FromMinutes(30));
                         History.Today(_s).Lunch = true;
                         History.Save(force: true);
                     }
-                    else _lunchNext = DateTime.Now.AddMinutes(15);
+                    else _lunchNext = Clock.Now.AddMinutes(15);
                 });
             return;
         }
         if (_lunchStart is DateTime ls && !_walkShown && now >= ls.AddMinutes(20) && now < ls.AddMinutes(120) && m.Idle < TimeSpan.FromSeconds(60)
             && _attention.May(Priority.Nudge, m))
         {
-            _walkShown = true;
-            Show(new InfoToast(InfoToast.Mint, L.T("A walk after lunch"),
-                L.T("10 to 15 minutes of walking now blunts the blood-sugar rise after eating. Around the house, the stairs or outside.") + " " + WalkWeather(m),
-                "", new[] { L.T("Walking"), L.T("Not today") }, InfoToast.WalkArt, autoCloseSeconds: 90, height: 176), Priority.Nudge,
-                a =>
+            string weather = WalkWeather(m);
+            Show(Priority.Nudge, 90, () => new InfoToast(InfoToast.Mint, L.T("A walk after lunch"),
+                L.T("10 to 15 minutes of walking now blunts the blood-sugar rise after eating. Around the house, the stairs or outside.") + " " + weather,
+                "", new[] { L.T("Walking"), L.T("Not today") }, InfoToast.WalkArt, height: 176),
+                shown: () => _walkShown = true,
+                answered: a =>
                 {
                     if (a != 0) return;
                     _breaks.Hold(TimeSpan.FromMinutes(15));
@@ -284,40 +287,46 @@ public sealed class DayCoach : IFeature
         if (_s.Routine.DeskCheck && _s.State.DeskCheckWeek != Iso(now) && now >= _deskNext
             && nowMin >= _s.Workday.StartMinutes + 60 && nowMin < _s.Workday.EndMinutes - 60 && _attention.May(Priority.Ambient, m))
         {
-            Show(new InfoToast(InfoToast.Mint, L.T("Weekly desk check"),
+            Show(Priority.Ambient, 90, () => new InfoToast(InfoToast.Mint, L.T("Weekly desk check"),
                 L.T("Top of the screen at eye level, about an arm's length away. Elbows near 90°, wrists straight. Feet flat, lower back supported. Window to the side, not behind the screen."),
-                "", new[] { L.T("All good"), L.T("Later") }, InfoToast.MonitorArt, autoCloseSeconds: 90, height: 196), Priority.Ambient,
-                a =>
+                "", new[] { L.T("All good"), L.T("Later") }, InfoToast.MonitorArt, height: 196),
+                answered: a =>
                 {
-                    if (a == 0) { _s.State.DeskCheckWeek = Iso(DateTime.Now); _s.Save(); }
-                    else _deskNext = DateTime.Now.AddHours(a == 1 ? 2 : 1);
+                    if (a == 0) { _s.State.DeskCheckWeek = Iso(Clock.Now); _s.Save(); }
+                    else _deskNext = Clock.Now.AddHours(a == 1 ? 2 : 1);
                 });
             return;
         }
 
         if (_s.Routine.EyeRest && now - _eyeSince >= EyeInterval && _breaks.Remaining > TimeSpan.FromMinutes(3) && _attention.May(Priority.Ambient, m))
         {
-            _eyeSince = now;
-            History.Today(_s).EyeRests++;
-            Show(new InfoToast(InfoToast.Dawn, L.T("Eye rest  ·  20-20-20"),
+            Show(Priority.Ambient, 25, () => new InfoToast(InfoToast.Dawn, L.T("Eye rest  ·  20-20-20"),
                 L.T("Look at something about 6 m (20 ft) away for 20 seconds, and blink a few times."),
-                "", new[] { L.T("Done") }, InfoToast.EyeArt, autoCloseSeconds: 25), Priority.Ambient, _ => RestedEyes());
+                "", new[] { L.T("Done") }, InfoToast.EyeArt),
+                shown: () => { _eyeSince = Clock.Now; History.Today(_s).EyeRests++; },
+                answered: _ => RestedEyes());
         }
     }
 
-    void Show(InfoToast card, Priority priority, Action<int> answered)
-    {
-        _card = _attention.Track(card, priority);
-        card.FormClosed += (_, _) =>
-        {
-            int a = card.Answer;
-            _card = null;
-            answered(a);
-        };
-        card.Show();
-    }
+    const string CardKey = "day";
 
-    public void Close() => _card?.Close();
+    /// <summary>Asks for the routine's one card (the arbiter shows it when the rules allow; it goes by itself after `seconds`).</summary>
+    void Show(Priority priority, int seconds, Func<InfoToast> create, Action? shown = null, Action<int>? answered = null, bool meetingCard = false) =>
+        _attention.Want(new CardRequest
+        {
+            Key = CardKey,
+            Priority = priority,
+            MeetingCard = meetingCard,
+            Lifetime = TimeSpan.FromSeconds(seconds),
+            Create = create,
+            Shown = card =>
+            {
+                shown?.Invoke();
+                card.FormClosed += (_, _) => answered?.Invoke(((InfoToast)card).Answer);
+            },
+        });
+
+    public void Close() { }
 
     public string? Status(Moment m) => null;
 
@@ -368,12 +377,13 @@ public sealed class DayCoach : IFeature
         }
         body += "\n" + EveningWalk(m);
 
-        Show(new InfoToast(InfoToast.Dawn, L.F("Workday done  ·  {0}", L.Day(m.Now.DayOfWeek)), body, "",
-            new[] { L.T("Done for today"), L.T("Working late") }, InfoToast.SunsetArt, autoCloseSeconds: 120, height: 214), Priority.Important,
-            a =>
+        Show(Priority.Important, 120, () => new InfoToast(InfoToast.Dawn, L.F("Workday done  ·  {0}", L.Day(m.Now.DayOfWeek)), body, "",
+            new[] { L.T("Done for today"), L.T("Working late") }, InfoToast.SunsetArt, height: 214),
+            shown: () => _wrapShown = true,
+            answered: a =>
             {
                 if (a == 0) CloseDay();
-                else _nextStop = DateTime.Now.AddMinutes(a == 1 ? 45 : 30);
+                else _nextStop = Clock.Now.AddMinutes(a == 1 ? 45 : 30);
             });
     }
 
@@ -447,7 +457,7 @@ public sealed class DayCoach : IFeature
         ramadan.DropDownItems.Add(MenuHelpers.Info(L.T("the workout after iftar, no lunch reminder")));
         ramadan.DropDownOpening += (_, _) =>
         {
-            ramadanNow.Text = Ramadan.IsRamadan(DateTime.Now, _s.Routine.RamadanMode) ? L.T("It's Ramadan: Ramadan mode is on today") : L.T("Not Ramadan today");
+            ramadanNow.Text = Ramadan.IsRamadan(Clock.Now, _s.Routine.RamadanMode) ? L.T("It's Ramadan: Ramadan mode is on today") : L.T("Not Ramadan today");
             foreach (var i in ramadan.DropDownItems.OfType<ToolStripMenuItem>())
                 if (i.Tag is string md) i.Checked = md == _s.Routine.RamadanMode;
         };
@@ -462,12 +472,12 @@ public sealed class DayCoach : IFeature
             _s.Routine.CalendarUrl = dlg.Link;
             _s.Save();
             await _calendar.RefreshAsync();
-            _notify(L.T("Calendar"), _calendar.Status);
+            _attention.Notice(L.T("Calendar"), _calendar.Status);
         });
         var refresh = new ToolStripMenuItem(L.T("Refresh now"), null, async (_, _) =>
         {
             await _calendar.RefreshAsync();
-            _notify(L.T("Calendar"), _calendar.Status);
+            _attention.Notice(L.T("Calendar"), _calendar.Status);
         });
         var remove = new ToolStripMenuItem(L.T("Remove calendar link"), null, async (_, _) =>
         {

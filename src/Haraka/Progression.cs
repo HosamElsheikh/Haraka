@@ -112,10 +112,7 @@ public static class Ladders
 
     public static Exercise? Find(string name) => Exercises.Catalog.FirstOrDefault(e => e.Name == name);
 
-    /// <summary>The app's clock (swappable so the self-test can simulate several days).</summary>
-    internal static Func<DateTime> Clock = () => DateTime.Now;
-
-    internal static string Today => Clock().ToString("yyyy-MM-dd");
+    internal static string Today => Haraka.Clock.Today;
 
     internal static int DaysSince(string day) => DaysBetween(day, Today);
 
@@ -136,14 +133,14 @@ public static class Ladders
 
     public static bool IsAvailable(Ladder l, Gear have) => Available(l, have).Count > 0;
 
-    public static LadderState State(Ladder l, Settings s)
+    public static LadderState State(Ladder l, ITrainingSettings s)
     {
         if (!s.Training.Progress.TryGetValue(l.Id, out var st)) s.Training.Progress[l.Id] = st = new LadderState();
         return st;
     }
 
     /// <summary>Your rung, clamped onto one you can do (nearest easier one, else the nearest harder one).</summary>
-    public static (int Index, Exercise Ex)? Current(Ladder l, Settings s, bool full = false)
+    public static (int Index, Exercise Ex)? Current(Ladder l, ITrainingSettings s, bool full = false)
     {
         Settle(l, s, Today);
         return Clamp(l, full ? s.Training.Full : s.Training.Have, State(l, s));
@@ -159,7 +156,7 @@ public static class Ladders
     }
 
     /// <summary>The rung just below yours (the Recommended Routine warms up with an easier variant).</summary>
-    public static (int Index, Exercise Ex)? Easier(Ladder l, Settings s)
+    public static (int Index, Exercise Ex)? Easier(Ladder l, ITrainingSettings s)
     {
         var cur = Current(l, s);
         if (cur is null) return null;
@@ -169,7 +166,7 @@ public static class Ladders
     }
 
     /// <summary>The highest rung below yours that isn't Heavy (used when a Heavy rung isn't allowed today).</summary>
-    public static (int Index, Exercise Ex)? LightAlternative(Ladder l, Settings s)
+    public static (int Index, Exercise Ex)? LightAlternative(Ladder l, ITrainingSettings s)
     {
         var cur = Current(l, s);
         if (cur is null) return null;
@@ -200,7 +197,7 @@ public static class Ladders
     }
 
     /// <summary>True when there is no harder rung you can do (top of the ladder, or the next one needs equipment).</summary>
-    public static bool AtCeiling(Ladder l, Settings s, int index, bool full = false) =>
+    public static bool AtCeiling(Ladder l, ITrainingSettings s, int index, bool full = false) =>
         !Available(l, full ? s.Training.Full : s.Training.Have).Any(a => a.Index > index);
 
     // ---------- ratings ----------
@@ -209,7 +206,7 @@ public static class Ladders
     /// Records today's rating. Ratings take effect the next time this exercise comes up on a later day, and only the
     /// most cautious rating of each day counts (research: one "session" per day; slow to go up, quick to come down).
     /// </summary>
-    public static void Record(Ladder l, Settings s, Feel feel)
+    public static void Record(Ladder l, ITrainingSettings s, Feel feel)
     {
         string today = Today;
         var st = State(l, s);
@@ -219,7 +216,7 @@ public static class Ladders
     }
 
     /// <summary>Applies a finished day's rating (once). Called lazily whenever the ladder is used again.</summary>
-    static void Settle(Ladder l, Settings s, string today)
+    static void Settle(Ladder l, ITrainingSettings s, string today)
     {
         var st = State(l, s);
         if (st.Settled || st.Day.Length == 0 || st.Day == today || st.DayFeel < 0) return;
@@ -274,7 +271,7 @@ public static class Ladders
     }
 
     /// <summary>What a rating would do, in words, without saving anything (shown on the finish screen).</summary>
-    public static string Preview(Ladder l, Settings s, Feel feel)
+    public static string Preview(Ladder l, ITrainingSettings s, Feel feel)
     {
         var st = State(l, s).Clone();
         string today = Today;
@@ -316,7 +313,7 @@ public static class Ladders
     }
 
     /// <summary>Sets a ladder by hand (tray menu → My levels).</summary>
-    public static void SetLevel(Ladder l, Settings s, int index)
+    public static void SetLevel(Ladder l, ITrainingSettings s, int index)
     {
         var st = State(l, s);
         st.Level = index;
@@ -337,7 +334,7 @@ public static class Planner
     static Planned Warm(Exercise e) => new(e, Prep: WarmupPrep, Seconds: WarmupSeconds);
 
     /// <summary>A set from a ladder at your level. heavyOk: Nordic curls etc. allowed (end-of-day workout, every 3rd day).</summary>
-    static Planned? FromLadder(string id, Settings s, bool rate = true, bool easier = false, bool heavyOk = false)
+    static Planned? FromLadder(string id, ITrainingSettings s, bool rate = true, bool easier = false, bool heavyOk = false)
     {
         var l = Ladders.Get(id);
         var step = easier ? Ladders.Easier(l, s) : Ladders.Current(l, s);
@@ -385,7 +382,7 @@ public static class Planner
     ///   Game     (after each game, ~4 min): what a game in the chair needs undoing: shoulders or neck, wrists,
     ///            one easy-going set (squats or push-ups), a lower-back and a hamstring stretch.
     /// </summary>
-    public static List<Planned> Plan(int round, BreakKind kind, Settings s)
+    public static List<Planned> Plan(int round, BreakKind kind, ITrainingSettings s)
     {
         var have = s.Training.Have;
         // Only what you can do today: your equipment, and nothing on the floor in office mode.

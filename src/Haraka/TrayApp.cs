@@ -2,37 +2,28 @@ namespace Haraka;
 
 /// <summary>
 /// Lives in the system tray as three icons: workouts (the logo), water, and prayer and azkar, each with its own menu
-/// and status; pause, the app settings and Exit are in all three. Once a second it works out the shared picture of "now" (<see cref="Moment"/>) and lets
-/// each feature act on it; the features bring their own menus and status. What may appear on screen, and when, is
-/// decided in one place: <see cref="Attention"/>. App-wide settings (pause, workday hours, sounds, start with Windows)
-/// live here.
+/// and status; pause, the app settings and Exit are in all three. The work itself happens in <see cref="Engine"/>
+/// (features, the arbiter, the once-a-second loop); this class is the shell around it: icons, menus, the status line,
+/// updates and restarts. Nothing here uses Windows notifications: messages are small cards that go away by themselves.
 /// </summary>
 public sealed class TrayApp : ApplicationContext
 {
     readonly Settings _s = Settings.Load();
-    readonly NotifyIcon _tray;                 // workouts: the main icon (notifications come from it)
+    readonly Engine _engine;
+    readonly NotifyIcon _tray;                 // workouts: the main icon
     readonly NotifyIcon _waterTray, _prayerTray;
     readonly Icon[] _icons;
-    readonly List<ToolStripMenuItem> _pauseItems = new(), _autoStartItems = new();
+    readonly List<ToolStripMenuItem> _pauseItems = new(), _autoStartItems = new(), _updateItems = new();
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
     readonly ToolStripMenuItem _status = new() { Enabled = false };
-
-    readonly Attention _attention = new();
-    readonly CalendarFeed _calendar;
-    readonly BreakCoach _breaks;
-    readonly WaterCoach _water;
-    readonly PrayerCoach _prayer;
-    readonly AzkarCoach _azkar;
-    readonly DayCoach _day;
-    readonly GameCoach _games;
     readonly Updater _updater;
-    readonly List<ToolStripMenuItem> _updateItems = new();
-    readonly IFeature[] _tickOrder;     // water, prayer, azkar, the daily routine, then the breaks
-    readonly IFeature[] _statusOrder;   // "… breaks today · water … · iftar … · Dhuhr …"
+    readonly IFeature[] _statusOrder;   // "… breaks today · in a game"
 
-    DateTime? _pausedUntil;
     string? _exitReason;   // for haraka.log
-    Moment? _last;
+    SettingsForm? _settingsForm;
+    WeekForm? _weekForm;
+
+    Attention Attention => _engine.Attention;
 
     public TrayApp()
     {
@@ -52,36 +43,21 @@ public sealed class TrayApp : ApplicationContext
         _prayerTray = new NotifyIcon { Icon = _icons[0], Visible = true, Text = "Haraka" };
         _waterTray = new NotifyIcon { Icon = _icons[1], Visible = true, Text = "Haraka" };
         _tray = new NotifyIcon { Icon = _icons[2], Visible = true, Text = "Haraka" };
-        _updater = new Updater(Notify, exe => RestartInto(exe, "updating to a new version", "--updated"));
+
+        _engine = new Engine(_s, new WindowsProbe(_s));
+        _engine.Changed += UpdateStatus;
+        _statusOrder = new IFeature[] { _engine.Games, _engine.Breaks };
+        // The updater has already started the new copy (and heard from it): this one just leaves.
+        _updater = new Updater(Notify, _ => { _exitReason = "updating to a new version"; ExitThread(); });
         Updater.CleanUp();
-
-        // ---- the features ----
-        _calendar = new CalendarFeed(_s);
-        _prayer = new PrayerCoach(_s, _attention);
-        _breaks = new BreakCoach(_s, _attention, _calendar, _prayer.PrayerWithin, Notify);
-        _water = new WaterCoach(_s, _attention, Notify);
-        _azkar = new AzkarCoach(_s, _attention);
-        _day = new DayCoach(_s, _calendar, _attention, _breaks, _water, Notify);
-        _games = new GameCoach(_s, _attention, _breaks, _breaks, _azkar);
-        _tickOrder = new IFeature[] { _water, _prayer, _azkar, _day, _games, _breaks };
-        _statusOrder = new IFeature[] { _games, _breaks };
-
-        // What a finished break means for the others.
-        _breaks.Ended += o =>
-        {
-            if (o.Kind == BreakKind.Finisher && o.Result == BreakResult.Completed) _water.AfterWorkout();
-        };
-        _breaks.Changed += UpdateStatus;
-        _water.Changed += UpdateStatus;
-        _prayer.Changed += UpdateStatus;
-        _day.Changed += UpdateStatus;
-        _games.Changed += UpdateStatus;
 
         // ---- the tray menus: workouts, water, prayer and azkar ----
         var menu = new MenuBuilder();
         menu.Add(MenuBuilder.Status, _status);
         menu.Separator(MenuBuilder.Status);
-        foreach (var f in new IFeature[] { _breaks, _day, _games }) f.AddMenu(menu);
+        foreach (var f in new IFeature[] { _engine.Breaks, _engine.Day, _engine.Games }) f.AddMenu(menu);
+        menu.Submenu("week", L.T("My week"), MenuBuilder.Week).DropDownItems.Add(
+            new ToolStripMenuItem(L.T("Open My week…"), null, (_, _) => OpenWeek()));
         menu.Separator(MenuBuilder.Gear);
         menu.Add(MenuBuilder.Schedule, MenuHelpers.Choice(L.T("Workday starts at"), new[] { 7 * 60, 7 * 60 + 30, 8 * 60, 8 * 60 + 30, 9 * 60, 9 * 60 + 30, 10 * 60 },
             MenuHelpers.Clock, () => _s.Workday.StartMinutes, v => { _s.Workday.StartMinutes = v; _s.Save(); UpdateStatus(); }));
@@ -90,43 +66,61 @@ public sealed class TrayApp : ApplicationContext
         AddShared(menu);
 
         var waterMenu = new MenuBuilder();
-        _water.AddMenu(waterMenu);
+        _engine.Water.AddMenu(waterMenu);
         AddShared(waterMenu);
 
         var prayerMenu = new MenuBuilder();
-        _prayer.AddMenu(prayerMenu);
-        _azkar.AddMenu(prayerMenu);
+        _engine.Prayer.AddMenu(prayerMenu);
+        _engine.Azkar.AddMenu(prayerMenu);
+        _engine.Faith.AddMenu(prayerMenu);
         AddShared(prayerMenu);
 
-        Hook(_tray, menu.Build().ToList(), null, () => _status.Text);
-        Hook(_waterTray, waterMenu.BuildFlat("water", out var waterOpening), waterOpening, () => WaterLine);
-        Hook(_prayerTray, prayerMenu.BuildFlat("prayer", out var prayerOpening), prayerOpening, () => PrayerLine);
+        Hook(_tray, menu.Build().ToList(), null, AppIcon.Kind.Workouts, () => _status.Text);
+        Hook(_waterTray, waterMenu.BuildFlat("water", out var waterOpening), waterOpening, AppIcon.Kind.Water, () => WaterLine);
+        Hook(_prayerTray, prayerMenu.BuildFlat("prayer", out var prayerOpening), prayerOpening, AppIcon.Kind.Prayer, () => PrayerLine);
 
         UpdateStatus();
         _tick.Tick += (_, _) => Tick();
         _tick.Start();
         Microsoft.Win32.SystemEvents.SessionEnding += (_, e) =>
         {
-            _breaks.SaveTimer();   // the sit timer carries on after the restart
+            _engine.Breaks.SaveTimer();   // the sit timer carries on after the restart
             Crash.Note(e.Reason == Microsoft.Win32.SessionEndReasons.Logoff ? "Windows is signing out" : "Windows is shutting down or restarting");
         };
 
         if (Program.Restarted)
             Notify(L.T("Haraka restarted after a problem"), L.F("What happened is in {0}", Crash.LogPath));
+        else if (Program.RolledBack is string bad)
+            Notify(L.T("Update undone"), L.F("Version {0} kept crashing, so Haraka went back to this one. It won't install that version again.", bad));
         else if (Program.Updated)
             Notify(L.T("Haraka updated"), L.F("Now on version {0}.", Updater.Current));
-        else if (firstRun)
-            Notify(L.T("Haraka is running"),
-                L.F("I'll remind you to move every {0} minutes and start with Windows. Right-click the tray icon for options.", _s.Breaks.SitMinutes));
+
+        // A new install gets the short setup; an existing one hears about the settings window once.
+        if (_s.State.SetupVersion.Length == 0 && !Settings.DisableSaving)
+        {
+            if (firstRun) BeginInvokeOnce(() => SetupWizard.Run(_s, OnSettingsChanged));
+            else Notify(L.T("New: a settings window"), L.T("Everything in one place: tray menu → Haraka → Settings."));
+            _s.State.SetupVersion = Updater.Current.ToString();
+            _s.Save();
+        }
     }
 
-    void Notify(string title, string text) => _tray.ShowBalloonTip(4000, title, text, ToolTipIcon.Info);
+    /// <summary>Runs an action once the message loop is going (a window shown from the constructor would come too early).</summary>
+    void BeginInvokeOnce(Action a)
+    {
+        var t = new System.Windows.Forms.Timer { Interval = 1500 };
+        t.Tick += (_, _) => { t.Stop(); t.Dispose(); a(); };
+        t.Start();
+    }
+
+    /// <summary>A message from Haraka: a small card at a calm moment, gone after a few seconds (never the Windows notification centre).</summary>
+    void Notify(string title, string text) => Attention.Notice(title, text);
 
     /// <summary>In every tray menu: pause, the app settings (in a Haraka submenu) and Exit.</summary>
     void AddShared(MenuBuilder menu)
     {
-        var pause = new ToolStripMenuItem(_pausedUntil is null ? L.T("Pause for 1 hour") : L.T("Resume reminders"));
-        pause.Click += (_, _) => { if (_pausedUntil is null) Pause(TimeSpan.FromHours(1)); else Resume(); };
+        var pause = new ToolStripMenuItem(_engine.PausedUntil is null ? L.T("Pause for 1 hour") : L.T("Resume reminders"));
+        pause.Click += (_, _) => { if (_engine.PausedUntil is null) _engine.Pause(TimeSpan.FromHours(1)); else _engine.Resume(); RefreshShared(); };
         _pauseItems.Add(pause);
         menu.Separator(MenuBuilder.App);
         menu.Add(MenuBuilder.App, pause);
@@ -137,21 +131,48 @@ public sealed class TrayApp : ApplicationContext
         _autoStartItems.Add(autoStart);
         var update = new ToolStripMenuItem(_updater.MenuText, null, (_, _) => _ = _updater.CheckAsync(manual: true));
         _updateItems.Add(update);
-        app.DropDownItems.AddRange(new ToolStripItem[] { SoundMenu(), ShareMenu(), LanguageMenu(), autoStart, update });
+        app.DropDownItems.AddRange(new ToolStripItem[]
+        {
+            new ToolStripMenuItem(L.T("Settings…"), null, (_, _) => OpenSettings()),
+            new ToolStripMenuItem(L.T("My week…"), null, (_, _) => OpenWeek()),
+            new ToolStripSeparator(),
+            SoundMenu(), ShareMenu(), LanguageMenu(), autoStart, update,
+        });
         menu.Add(MenuBuilder.App, app);
         menu.Separator(MenuBuilder.Exit);
         menu.Add(MenuBuilder.Exit, new ToolStripMenuItem(L.T("Exit"), null, (_, _) => { _exitReason = "exited from the tray menu"; ExitThread(); }));
     }
 
+    void OpenSettings()
+    {
+        if (_settingsForm is { IsDisposed: false }) { _settingsForm.Activate(); return; }
+        _settingsForm = new SettingsForm(_s, OnSettingsChanged, restart: Restart);
+        _settingsForm.Show();
+    }
+
+    void OpenWeek()
+    {
+        if (_weekForm is { IsDisposed: false }) { _weekForm.Activate(); return; }
+        _weekForm = new WeekForm(_s);
+        _weekForm.Show();
+    }
+
+    /// <summary>A setting changed in the settings window or the setup: sounds, icons and the status line follow.</summary>
+    void OnSettingsChanged()
+    {
+        Sounds.Theme = Sounds.Themes.Contains(_s.App.SoundTheme) ? _s.App.SoundTheme : Sounds.DefaultTheme;
+        UpdateStatus();
+    }
+
     void RefreshShared()
     {
-        foreach (var p in _pauseItems) p.Text = _pausedUntil is null ? L.T("Pause for 1 hour") : L.T("Resume reminders");
+        foreach (var p in _pauseItems) p.Text = _engine.PausedUntil is null ? L.T("Pause for 1 hour") : L.T("Resume reminders");
         foreach (var a in _autoStartItems) a.Checked = AutoStart.IsEnabled;
         foreach (var u in _updateItems) u.Text = _updater.MenuText;
     }
 
-    /// <summary>Gives a tray icon its menu; left-click shows its status line.</summary>
-    void Hook(NotifyIcon icon, List<ToolStripItem> items, Action? opening, Func<string?> status)
+    /// <summary>Gives a tray icon its menu; left-click shows its status in a small card that goes away by itself.</summary>
+    void Hook(NotifyIcon icon, List<ToolStripItem> items, Action? opening, AppIcon.Kind kind, Func<string?> status)
     {
         var strip = new ContextMenuStrip { RightToLeft = L.Rtl ? RightToLeft.Yes : RightToLeft.No };
         strip.Items.AddRange(items.ToArray());
@@ -161,73 +182,46 @@ public sealed class TrayApp : ApplicationContext
         {
             if (e.Button != MouseButtons.Left) return;
             UpdateStatus();
-            icon.ShowBalloonTip(3000, "Haraka", status() ?? "", ToolTipIcon.None);
+            string text = status() ?? "";
+            Attention.Show(new CardRequest
+            {
+                Key = "status",
+                Priority = Priority.Nudge,
+                Lifetime = TimeSpan.FromSeconds(6),
+                Create = () => new InfoToast(InfoToast.Mint, "Haraka", text, "", new[] { L.T("OK") }, InfoToast.Logo(kind)),
+            });
         };
     }
 
-    string WaterLine => _last is Moment m && _water.Status(m) is { } w ? w : L.T("Water reminders");
-    string PrayerLine => _last is Moment m && _prayer.Status(m) is { } p ? p : L.T("Prayer times and azkar");
+    string WaterLine => _engine.Last is Moment m && _engine.Water.Status(m) is { } w ? w : L.T("Water reminders");
+    string PrayerLine => _engine.Last is Moment m && _engine.Prayer.Status(m) is { } p ? p : L.T("Prayer times and azkar");
 
     static void Tip(NotifyIcon icon, string text) => icon.Text = text.Length > 120 ? text[..120] : text;
 
-    /// <summary>The shared picture of "now", then every feature acts on it.</summary>
     void Tick()
     {
-        if (_pausedUntil is DateTime until && DateTime.UtcNow >= until) Resume();
-
-        var now = DateTime.Now;
-        bool paused = _pausedUntil != null;
-        bool workday = WorkWeek.IsWorkday(_s, now);
-        bool closed = _s.State.DayClosedDate == now.ToString("yyyy-MM-dd");
-        bool ramadan = Ramadan.IsRamadan(now, _s.Routine.RamadanMode);
-        var prayers = _prayer.TodayTimes();
-        bool meeting = Meetings.InMeeting;
-        bool inGame = _games.Update(now, Games.Running, inCall: meeting);   // the break / azkar step aside for a game or a call
-        // Cards wait for a break that's about to start (e.g. the 4 PM workout): they come after it.
-        bool fasting = Ramadan.IsFastDay(_s, now) && Ramadan.Fasting(now, prayers);   // Ramadan or fasting mode, Fajr to Maghrib
-        bool breakSoon = !paused && workday && !closed && !inGame && _breaks.DueSoon(now, ramadan || fasting);
-
-        var m = new Moment(now, Idle.Get(), workday, closed, paused, meeting, Meetings.CameraOn, Meetings.Started, Meetings.JustEnded,
-            ramadan, fasting, prayers, _water.Weather, _breaks.IsOpen, breakSoon, inGame);
-        _last = m;
-
-        _calendar.Tick();
-        foreach (var f in _tickOrder) f.Tick(m);
-        // A downloaded update installs only when a restart interrupts nothing: no break, azkar, call, game, athan or card.
-        _updater.Tick(!m.BreakOpen && !m.Meeting && !m.InGame && !AthanPlayer.IsPlaying && !_attention.ExclusiveOpen && _attention.CardCount == 0);
-        UpdateStatus();
-    }
-
-    void Pause(TimeSpan duration)
-    {
-        _pausedUntil = DateTime.UtcNow + duration;
-        RefreshShared();
-        UpdateStatus();
-    }
-
-    void Resume()
-    {
-        _pausedUntil = null;
-        RefreshShared();
-        _breaks.ResetSitTimer();
+        var m = _engine.Tick();
+        _updater.Tick(_engine.QuietForUpdate);
         UpdateStatus();
     }
 
     void UpdateStatus()
     {
-        History.Today(_s).WaterMl = _water.MlToday;
+        History.Today(_s).WaterMl = _engine.Water.MlToday;
         History.Save();   // at most every few minutes
-        var m = _last ?? new Moment(DateTime.Now, TimeSpan.Zero, WorkWeek.IsWorkday(_s, DateTime.Now), _s.State.DayClosedDate == DateTime.Now.ToString("yyyy-MM-dd"),
-            _pausedUntil != null, false, false, DateTime.MinValue, false, false, false, _prayer.TodayTimes(), null, _breaks.IsOpen, false);
-        string line = _pausedUntil is DateTime u ? L.F("Paused until {0}", u.ToLocalTime().ToString("t")) : _breaks.Line(m);
+        var m = _engine.Peek();
+        string line = _engine.PausedUntil is DateTime u ? L.F("Paused until {0}", u.ToLocalTime().ToString("t")) : _engine.Breaks.Line(m);
         var parts = new List<string> { line };
         foreach (var f in _statusOrder)
             if (f.Status(m) is { Length: > 0 } s) parts.Add(s);
         _status.Text = string.Join("  ·  ", parts);
         Tip(_tray, $"Haraka — {line}");
         // Hovering the water icon also shows the weather: "Partly cloudy, 29° · Cairo" / "Feels like 31° · 22% humidity".
-        Tip(_waterTray, $"Haraka — {WaterLine}" + (_water.Weather is WeatherNow w ? "\n" + WaterCoach.CardWeather(w) : ""));
+        Tip(_waterTray, $"Haraka — {WaterLine}" + (_engine.Water.Weather is WeatherNow w ? "\n" + WaterCoach.CardWeather(w) : ""));
         Tip(_prayerTray, $"Haraka — {PrayerLine}");
+        // A feature you switched off takes its icon with it (the workouts icon always stays: it has Settings and Exit).
+        _waterTray.Visible = _s.Water.Enabled;
+        _prayerTray.Visible = _s.Prayers.Athan || _s.Azkar.Enabled || _s.Faith.Enabled;
     }
 
     /// <summary>Share your setup with a friend: preferences only (never your location, calendar link, levels or history).</summary>
@@ -251,9 +245,8 @@ public sealed class TrayApp : ApplicationContext
                 return;
             }
             _s.Save();
-            Sounds.Theme = Sounds.Themes.Contains(_s.App.SoundTheme) ? _s.App.SoundTheme : Sounds.DefaultTheme;
-            _breaks.ResetSitTimer();
-            UpdateStatus();
+            _engine.Breaks.ResetSitTimer();
+            OnSettingsChanged();
             Notify(L.T("Settings imported"), L.T("Your location, calendar, levels and history were kept."));
         }));
         root.DropDownItems.Add(new ToolStripSeparator());
@@ -363,7 +356,10 @@ public sealed class TrayApp : ApplicationContext
             opening.Invoke(icon.ContextMenuStrip!, new object[] { new System.ComponentModel.CancelEventArgs() });
             Walk(icon.ContextMenuStrip!.Items, "");
         }
-        foreach (var f in _tickOrder) f.Close();
+        // The new windows build (and lay out) without errors.
+        using (var settings = new SettingsForm(_s, () => { }, () => { })) lines.Add($"Settings window: {settings.PageCount} pages");
+        using (var week = new WeekForm(_s)) lines.Add("My week window: built");
+        _engine.Close();
         return lines;
     }
 
@@ -371,9 +367,7 @@ public sealed class TrayApp : ApplicationContext
     {
         Crash.Note(_exitReason ?? "exited");
         _tick.Stop();
-        foreach (var f in _tickOrder) f.Close();
-        _breaks.SaveTimer();
-        History.Save(force: true);
+        _engine.Close();
         foreach (var t in new[] { _tray, _waterTray, _prayerTray }) { t.Visible = false; t.Dispose(); }
         foreach (var i in _icons) i.Dispose();
         base.ExitThreadCore();

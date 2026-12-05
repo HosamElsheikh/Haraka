@@ -67,12 +67,11 @@ public static class Hydration
 /// </summary>
 public sealed class WaterCoach : IFeature
 {
-    readonly Settings _s;
+    readonly IWaterSettings _s;
     readonly Attention _attention;
-    readonly Action<string, string> _notify;
     bool _quiet;   // in a meeting: the card appears without its sound
     readonly List<(DateTime At, int Ml)> _log = new();   // today's drinks (for the 500 ml-per-hour cap)
-    WaterToast? _toast;
+    const string CardKey = "water";
     DateTime? _next;                     // next regular reminder (null = not planned yet today)
     DateTime? _special;                  // a one-off reminder (after the workout / before the commute)
     string _specialReason = "";
@@ -89,16 +88,16 @@ public sealed class WaterCoach : IFeature
     internal bool FetchWeather = true;
 
     /// <summary>A water card is on screen (tests).</summary>
-    internal bool CardOpen => _toast is not null;
+    internal bool CardOpen => _attention.Showing(CardKey);
 
-    internal void CloseCard() => _toast?.Close();
+    internal void CloseCard() => _attention.Close(CardKey);
 
-    public WaterCoach(Settings s, Attention attention, Action<string, string> notify)
+    public WaterCoach(IWaterSettings s, Attention attention)
     {
-        _s = s; _attention = attention; _notify = notify;
+        _s = s; _attention = attention;
     }
 
-    static string Today => DateTime.Now.ToString("yyyy-MM-dd");
+    static string Today => Clock.Now.ToString("yyyy-MM-dd");
     /// <summary>Length of the daily reminder window (8:00–23:00 by default).</summary>
     double WindowHours => Math.Max(1, (_s.Water.UntilMinutes - _s.Water.FromMinutes) / 60.0);
 
@@ -145,7 +144,7 @@ public sealed class WaterCoach : IFeature
         // The clock runs even while a card may not show (a game, a meeting break): a reminder that falls due during a
         // game comes right after it, not 15 minutes later.
         if (_next is null && _s.Water.Enabled && active && InWindow(now.Hour * 60 + now.Minute)) _next = now.AddMinutes(15);
-        if (!_s.Water.Enabled || _toast is not null || !active || !_attention.May(Priority.Nudge, m, meetingCard: true)) return;
+        if (!_s.Water.Enabled || _attention.Showing(CardKey) || !active || !_attention.May(Priority.Nudge, m, meetingCard: true)) return;
         if (idle > TimeSpan.FromMinutes(2)) return;            // you're away; remind when you're back
         int nowMin = now.Hour * 60 + now.Minute;
 
@@ -185,7 +184,7 @@ public sealed class WaterCoach : IFeature
     /// <summary>After the end-of-day workout: a glass a couple of minutes later.</summary>
     public void AfterWorkout()
     {
-        _special = DateTime.Now.AddMinutes(2);
+        _special = Clock.Now.AddMinutes(2);
         _specialReason = L.T("You just worked out: have a glass of water.");
         _specialMl = Hydration.GlassMl;
     }
@@ -194,23 +193,26 @@ public sealed class WaterCoach : IFeature
     {
         RollDay();
         _s.State.WaterMl += ml;
-        _log.Add((DateTime.Now, ml));
+        _log.Add((Clock.Now, ml));
         _s.Save();
         Changed?.Invoke();
     }
 
-    public void ShowNow() => Show("", PerReminder, special: false);
+    /// <summary>The card stays a minute, then fades (asked again 20 minutes later, without adding the missed amount).</summary>
+    internal static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(60);
 
-    void Show(string reason, int ml, bool special)
+    public void ShowNow() => Show("", PerReminder, special: false, now: true);
+
+    void Show(string reason, int ml, bool special, bool now = false)
     {
-        if (_toast is not null) return;
-        var now = DateTime.Now;
+        if (_attention.Showing(CardKey)) return;
+        var t0 = Clock.Now;
 
         // Never more than 500 ml in any hour: trim (or skip) rather than catch up.
-        ml = Math.Min(ml, Hydration.MaxPerHourMl - DrunkLastHour(now));
+        ml = Math.Min(ml, Hydration.MaxPerHourMl - DrunkLastHour(t0));
         if (ml < 50)
         {
-            if (special) _special = null; else _next = now.AddMinutes(30);
+            if (special) _special = null; else _next = t0.AddMinutes(30);
             return;
         }
         ml = (int)(Math.Round(ml / 50.0) * 50);
@@ -227,30 +229,39 @@ public sealed class WaterCoach : IFeature
         string progress = L.F("{0} of {1} ml today", had, target);
         string weather = Weather is null ? L.T("Weather unavailable: using the standard goal") : CardWeather(Weather);
 
-        _toast = _attention.Track(new WaterToast(L.T("Water time"), body, progress, weather,
-            Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target), sky: Weather), Priority.Nudge);
-        _toast.FormClosed += (_, _) =>
+        var sky = Weather;
+        var request = new CardRequest
         {
-            var answer = _toast!.Answer;
-            _toast = null;
-            var t = DateTime.Now;
-            switch (answer)
+            Key = CardKey,
+            Priority = Priority.Nudge,
+            MeetingCard = true,
+            Lifetime = CardLifetime,
+            Create = () => new WaterToast(L.T("Water time"), body, progress, weather,
+                Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target), sky: sky),
+            Shown = card =>
             {
-                case WaterAnswer.Drank:
-                    Log(ml);
-                    if (special) _special = null; else _next = t.AddMinutes(60);
-                    break;
-                case WaterAnswer.Later:
-                    if (special) _special = t.AddMinutes(10); else _next = t.AddMinutes(10);
-                    break;
-                default:   // ignored: ask once more a bit later, without adding the missed amount
-                    if (special) _special = null; else _next = t.AddMinutes(20);
-                    break;
-            }
-            Changed?.Invoke();
+                if (_s.Water.Sound && !_quiet) Sounds.PlayWater();
+                card.FormClosed += (_, _) =>
+                {
+                    var t = Clock.Now;
+                    switch (((WaterToast)card).Answer)
+                    {
+                        case WaterAnswer.Drank:
+                            Log(ml);
+                            if (special) _special = null; else _next = t.AddMinutes(60);
+                            break;
+                        case WaterAnswer.Later:
+                            if (special) _special = t.AddMinutes(10); else _next = t.AddMinutes(10);
+                            break;
+                        default:   // ignored: ask once more a bit later, without adding the missed amount
+                            if (special) _special = null; else _next = t.AddMinutes(20);
+                            break;
+                    }
+                    Changed?.Invoke();
+                };
+            },
         };
-        if (_s.Water.Sound && !_quiet) Sounds.PlayWater();
-        _toast.Show();
+        if (now) _attention.Show(request); else _attention.Want(request);
     }
 
     /// <summary>
@@ -267,7 +278,7 @@ public sealed class WaterCoach : IFeature
     public async Task RefreshWeatherAsync()
     {
         _fetching = true;
-        _lastFetchAttempt = DateTime.Now;
+        _lastFetchAttempt = Clock.Now;
         try
         {
             string key = _s.Location.City.Trim();
@@ -303,7 +314,7 @@ public sealed class WaterCoach : IFeature
         }
     }
 
-    public void Close() => _toast?.Close();
+    public void Close() { }
 
     public string? Status(Moment m) => _s.Water.Enabled && !m.Fasting ? L.F("water {0}/{1} ml", MlToday, TargetMl) : null;
 
@@ -332,7 +343,7 @@ public sealed class WaterCoach : IFeature
             _s.Location.City = dlg.City;
             _s.Save();
             await RefreshWeatherAsync();
-            _notify(L.T("Water reminders"), L.F("Weather location: {0}", LocationNote));
+            _attention.Notice(L.T("Water reminders"), L.F("Weather location: {0}", LocationNote));
         });
         root.DropDownItems.AddRange(new ToolStripItem[]
         {
@@ -367,7 +378,7 @@ public sealed class WaterCoach : IFeature
         var fasting = new ToolStripMenuItem(L.T("Fasting mode"));
         var fastToday = new ToolStripMenuItem(L.T("I'm fasting today"), null, (_, _) =>
         {
-            Ramadan.ToggleToday(_s, DateTime.Now);
+            Ramadan.ToggleToday(_s, Clock.Now);
             _s.Save();
             Changed?.Invoke();
         });
@@ -385,8 +396,8 @@ public sealed class WaterCoach : IFeature
         });
         fasting.DropDownOpening += (_, _) =>
         {
-            fastToday.Checked = Ramadan.IsFastDay(_s, DateTime.Now);
-            fastToday.Enabled = !Ramadan.IsRamadan(DateTime.Now, _s.Routine.RamadanMode);   // in Ramadan it's on anyway
+            fastToday.Checked = Ramadan.IsFastDay(_s, Clock.Now);
+            fastToday.Enabled = !Ramadan.IsRamadan(Clock.Now, _s.Routine.RamadanMode);   // in Ramadan it's on anyway
             fastMonThu.Checked = _s.Routine.FastMonThu;
         };
         return fasting;

@@ -11,16 +11,22 @@ public sealed class WaterScheduleTests
             MeetingStarted: DateTime.MinValue, MeetingJustEnded: false, Ramadan: fasting, Fasting: fasting, Prayers: null, Weather: null,
             BreakOpen: false, BreakSoon: false, InGame: inGame);
 
-    static WaterCoach Coach() =>
-        new(new Settings { Water = { Sound = false } }, new Attention(), (_, _) => { }) { FetchWeather = false };
+    static (WaterCoach Coach, Attention Attention) Coach()
+    {
+        var a = new Attention { Headless = true };
+        return (new WaterCoach(new Settings { Water = { Sound = false } }, a) { FetchWeather = false }, a);
+    }
 
     /// <summary>Sits at the PC from `start` for `minutes`; true if a water card came up.</summary>
-    static bool CardWithin(WaterCoach c, DateTime start, int minutes, Func<DateTime, Moment> moment)
+    static bool CardWithin((WaterCoach Coach, Attention Attention) c, DateTime start, int minutes, Func<DateTime, Moment> moment)
     {
         for (var t = start; t <= start.AddMinutes(minutes); t = t.AddMinutes(1))
         {
-            c.Tick(moment(t));
-            if (c.CardOpen) { c.CloseCard(); return true; }
+            using var _ = Clock.Use(new FakeClock(t));
+            var m = moment(t);
+            c.Coach.Tick(m);
+            c.Attention.Tick(m);
+            if (c.Coach.CardOpen) { c.Coach.CloseCard(); return true; }
         }
         return false;
     }
@@ -63,7 +69,7 @@ public sealed class WaterScheduleTests
     public void The_goal_covers_the_whole_window()
     {
         var c = Coach();
-        Assert.Equal(Hydration.WorkdayTargetMl(null, 15, false), c.TargetMl);   // 8:00–23:00
-        Assert.True(c.TargetMl > Hydration.WorkdayTargetMl(null, 8, false));
+        Assert.Equal(Hydration.WorkdayTargetMl(null, 15, false), c.Coach.TargetMl);   // 8:00–23:00
+        Assert.True(c.Coach.TargetMl > Hydration.WorkdayTargetMl(null, 8, false));
     }
 }

@@ -15,6 +15,9 @@ public sealed class DayRecord
     public bool Lunch { get; set; }                      // stepped away for lunch
     public int Walks { get; set; }                       // after-lunch / outdoor walks
     public int EyeRests { get; set; }
+    public int QuranPages { get; set; }                  // pages of Quran read (the daily reading)
+    public bool Duha { get; set; }                       // prayed Duha
+    public bool Witr { get; set; }                       // wound down before bed (witr, sleep azkar)
     public Dictionary<string, int> LevelsAtStart { get; set; } = new();   // progression rung per ladder when the day started
 }
 
@@ -47,28 +50,40 @@ public static class History
     }
 
     /// <summary>Today's record (created on first use each day, with your progression levels at that moment).</summary>
-    public static DayRecord Today(Settings s) => For(DateTime.Now.ToString("yyyy-MM-dd"), s);
+    public static DayRecord Today(ITrainingSettings s)
+    {
+        _levelsFrom = s;
+        return For(Clock.Today, s);
+    }
 
-    internal static DayRecord For(string date, Settings s)
+    /// <summary>Today's record, for features that don't see your training levels (the levels come from <see cref="Init"/>).</summary>
+    public static DayRecord Today() => For(Clock.Today, _levelsFrom);
+
+    static ITrainingSettings? _levelsFrom;
+
+    /// <summary>Where a new day's starting levels come from (the app's settings).</summary>
+    public static void Init(ITrainingSettings s) => _levelsFrom = s;
+
+    internal static DayRecord For(string date, ITrainingSettings? s)
     {
         var d = Days.FirstOrDefault(x => x.Date == date);
         if (d is not null) return d;
         d = new DayRecord { Date = date, LevelsAtStart = Levels(s) };
         Days.Add(d);
-        Days.RemoveAll(x => string.CompareOrdinal(x.Date, DateTime.Now.AddDays(-400).ToString("yyyy-MM-dd")) < 0);
+        Days.RemoveAll(x => string.CompareOrdinal(x.Date, Clock.Now.AddDays(-400).ToString("yyyy-MM-dd")) < 0);
         Save(force: true);
         return d;
     }
 
-    static Dictionary<string, int> Levels(Settings s) =>
-        Ladders.All.ToDictionary(l => l.Id, l => Ladders.Current(l, s)?.Index ?? -1);
+    static Dictionary<string, int> Levels(ITrainingSettings? s) =>
+        s is null ? new() : Ladders.All.ToDictionary(l => l.Id, l => Ladders.Current(l, s)?.Index ?? -1);
 
     /// <summary>Saves now (force) or at most every few minutes (frequent small updates such as water).</summary>
     public static void Save(bool force = false)
     {
         if (Settings.DisableSaving || _days is null) return;
-        if (!force && DateTime.Now - _savedAt < TimeSpan.FromMinutes(5)) return;
-        _savedAt = DateTime.Now;
+        if (!force && Clock.Now - _savedAt < TimeSpan.FromMinutes(5)) return;
+        _savedAt = Clock.Now;
         try
         {
             Directory.CreateDirectory(Settings.Folder);
@@ -77,10 +92,22 @@ public static class History
         catch { /* history is best-effort */ }
     }
 
-    /// <summary>The 7 days ending `endDaysAgo` days ago (0 = the last 7 days including today).</summary>
-    public static WeekSummary Week(Settings s, int endDaysAgo = 0, DateTime? today = null)
+    /// <summary>One record per day from `from` to `to` (an empty record for a day with nothing).</summary>
+    public static List<DayRecord> Range(DateTime from, DateTime to)
     {
-        var end = (today ?? DateTime.Now).Date.AddDays(-endDaysAgo);
+        var list = new List<DayRecord>();
+        for (var d = from.Date; d <= to.Date; d = d.AddDays(1))
+        {
+            string key = d.ToString("yyyy-MM-dd");
+            list.Add(Days.FirstOrDefault(x => x.Date == key) ?? new DayRecord { Date = key });
+        }
+        return list;
+    }
+
+    /// <summary>The 7 days ending `endDaysAgo` days ago (0 = the last 7 days including today).</summary>
+    public static WeekSummary Week(ITrainingSettings s, int endDaysAgo = 0, DateTime? today = null)
+    {
+        var end = (today ?? Clock.Now).Date.AddDays(-endDaysAgo);
         var start = end.AddDays(-6);
         string from = start.ToString("yyyy-MM-dd"), to = end.ToString("yyyy-MM-dd");
         var days = Days.Where(d => string.CompareOrdinal(d.Date, from) >= 0 && string.CompareOrdinal(d.Date, to) <= 0)

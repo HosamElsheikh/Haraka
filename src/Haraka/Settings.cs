@@ -12,6 +12,7 @@ namespace Haraka;
 /// <summary>The exercise breaks: how often, how long, snoozes.</summary>
 public sealed class BreakSettings
 {
+    public bool Enabled { get; set; } = true;           // exercise breaks at all (off: Haraka is water / prayer / azkar only)
     public int SitMinutes { get; set; } = 30;          // time seated before a reminder
     public int BreakMinutes { get; set; } = 3;         // length of a regular (day / strength) break
     public int SnoozeMinutes { get; set; } = 5;
@@ -84,11 +85,32 @@ public sealed class GameSettings
 {
     public bool AfterGameBreak { get; set; } = true;    // stretch break when a game ends
     public int MinMinutes { get; set; } = 10;           // only after games at least this long (skips remakes)
+    public List<string> Processes { get; set; } = new() { "League of Legends" };   // process names (no .exe) that mean "in a game"
+    public bool FullScreen { get; set; } = true;        // any game running full screen (Direct3D exclusive) counts as a game too
+}
+
+/// <summary>What counts as a call, and keeping quiet while you present or share your screen.</summary>
+public sealed class DetectSettings
+{
+    public string CallApps { get; set; } = "Any";       // "Any": any app using the microphone or camera; "Teams": Microsoft Teams only
+    public bool QuietWhenPresenting { get; set; } = true;   // full screen, presentation mode or sharing your screen: nothing pops up
+}
+
+/// <summary>Quran reading, Duha, the sunnah prayers and winding down after Isha.</summary>
+public sealed class FaithSettings
+{
+    public bool Enabled { get; set; } = true;           // the whole group (Quran, Duha, sunnah notes, wind-down)
+    public int QuranPages { get; set; } = 4;            // daily reading goal in pages (0 = no Quran reminder)
+    public string QuranAfter { get; set; } = "Fajr";    // the reminder comes after this prayer
+    public bool Duha { get; set; } = true;              // Duha reminder mid-morning
+    public bool Sunnah { get; set; } = true;            // the sunnah prayers on each athan card
+    public int BedtimeMinutes { get; set; } = 23 * 60;  // wind-down card 30 minutes before (-1 = off); never before Isha
 }
 
 /// <summary>The daily routine around the breaks.</summary>
 public sealed class RoutineSettings
 {
+    public bool Enabled { get; set; } = true;           // the daily routine cards at all (lunch, eye rest, wrap-up...)
     public bool EyeRest { get; set; } = true;           // 20-20-20 eye rest
     public bool StandOnCalls { get; set; } = true;      // suggest standing on audio-only calls
     public bool DeskCheck { get; set; } = true;         // weekly desk / posture check
@@ -123,9 +145,34 @@ public sealed class AppState
     public string FastingDate { get; set; } = "";       // "I'm fasting today" on this day ("-" + day = not fasting that Monday / Thursday)
     public double SitLeftSeconds { get; set; } = -1;    // the sit timer when Haraka last exited (-1 = none), so a restart carries on
     public DateTime SitSavedUtc { get; set; }
+    public int QuranPage { get; set; } = 1;             // where you are in the mushaf (Madani, 604 pages)
+    public int Khatmas { get; set; }                    // times you finished the Quran with Haraka
+    public string QuranDate { get; set; } = "";         // day today's reading was done
+    public string DuhaDate { get; set; } = "";
+    public string WindDownDate { get; set; } = "";
+    public string SetupVersion { get; set; } = "";      // the first-run setup was finished (or skipped) in this version
 }
 
-public sealed class Settings
+// ---------------------------------------------------------------------------------------------------------------------
+// What each feature may see. A feature gets its own view of the settings, so it can only read and change its own
+// sections (the compiler checks it). Settings implements them all; the views read through it, so an import that
+// replaces a section is seen at once.
+// ---------------------------------------------------------------------------------------------------------------------
+
+public interface ISaves { void Save(); }
+public interface IStateSettings { AppState State { get; } }
+public interface IWorkWeekSettings { WorkdaySettings Workday { get; } LocationSettings Location { get; } }
+public interface IFastingSettings : IStateSettings { RoutineSettings Routine { get; } }
+public interface ITrainingSettings : ISaves, IStateSettings { BreakSettings Breaks { get; } TrainingSettings Training { get; } }
+public interface IBreakSettings : ITrainingSettings, IWorkWeekSettings { }
+public interface IWaterSettings : ISaves, IFastingSettings, IWorkWeekSettings { WaterSettings Water { get; } }
+public interface IPrayerSettings : ISaves { PrayerSettings Prayers { get; } LocationSettings Location { get; } AppState State { get; } FaithSettings Faith { get; } }
+public interface IAzkarSettings : ISaves { AzkarSettings Azkar { get; } AppState State { get; } }
+public interface IFaithSettings : ISaves { FaithSettings Faith { get; } AppState State { get; } }
+public interface IGameSettings : ISaves { GameSettings Games { get; } BreakSettings Breaks { get; } }
+public interface IDaySettings : ITrainingSettings, IWorkWeekSettings, IFastingSettings { WaterSettings Water { get; } }
+
+public sealed class Settings : IBreakSettings, IWaterSettings, IPrayerSettings, IAzkarSettings, IFaithSettings, IGameSettings, IDaySettings
 {
     public const int CurrentVersion = 3;
 
@@ -139,6 +186,8 @@ public sealed class Settings
     public AzkarSettings Azkar { get; set; } = new();
     public RoutineSettings Routine { get; set; } = new();
     public GameSettings Games { get; set; } = new();
+    public DetectSettings Detect { get; set; } = new();
+    public FaithSettings Faith { get; set; } = new();
     public AppSettings App { get; set; } = new();
     public AppState State { get; set; } = new();
 
@@ -252,6 +301,8 @@ public sealed class Settings
             ["Azkar"] = JsonSerializer.SerializeToNode(copy.Azkar),
             ["Routine"] = JsonSerializer.SerializeToNode(copy.Routine),
             ["Games"] = JsonSerializer.SerializeToNode(copy.Games),
+            ["Detect"] = JsonSerializer.SerializeToNode(copy.Detect),
+            ["Faith"] = JsonSerializer.SerializeToNode(copy.Faith),
             ["SoundTheme"] = copy.App.SoundTheme,
         };
         ((JsonObject)o["Prayers"]!).Remove("AthanFile");      // a path on this PC
@@ -276,6 +327,8 @@ public sealed class Settings
         Azkar = Read("Azkar", Azkar);
         Routine = Read("Routine", Routine);
         Games = Read("Games", Games);
+        Detect = Read("Detect", Detect);
+        Faith = Read("Faith", Faith);
         if (o["SoundTheme"]?.GetValue<string>() is string theme) App.SoundTheme = theme;
         Prayers.AthanFile = athanFile;
         Routine.CalendarUrl = calendar;

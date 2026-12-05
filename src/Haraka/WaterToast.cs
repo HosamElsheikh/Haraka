@@ -11,7 +11,7 @@ public enum WaterAnswer { Drank, Later, Ignored }
 /// a droplet falling into a glass that shows today's progress). Deliberately looks nothing like the exercise window.
 /// It never takes keyboard focus, so it can't swallow what you're typing.
 /// </summary>
-public sealed class WaterToast : Form
+public sealed class WaterToast : Form, IExpiring
 {
     static readonly Color Deep = Color.FromArgb(9, 37, 64);
     static readonly Color Sea = Color.FromArgb(14, 78, 122);
@@ -26,7 +26,6 @@ public sealed class WaterToast : Form
     readonly System.Windows.Forms.Timer _frame = new() { Interval = 30 };
     readonly Font _fTitle, _fBody, _fSmall, _fButton;
     readonly float _k;
-    readonly int _autoCloseSeconds;
     RectangleF _drankBtn, _laterBtn;
     bool _hoverDrank, _hoverLater;
     double _drankAt = -1;    // clock time when "Drank it" was clicked (plays the fill, then closes)
@@ -34,11 +33,10 @@ public sealed class WaterToast : Form
 
     public WaterAnswer Answer { get; private set; } = WaterAnswer.Ignored;
 
-    public WaterToast(string title, string body, string progress, string weather, float fromFill, float toFill, int autoCloseSeconds = 60, WeatherNow? sky = null)
+    public WaterToast(string title, string body, string progress, string weather, float fromFill, float toFill, WeatherNow? sky = null)
     {
         _title = title; _body = body; _progress = progress; _weather = weather; _sky = sky;
         _fromFill = Math.Clamp(fromFill, 0, 1); _toFill = Math.Clamp(toFill, 0, 1);
-        _autoCloseSeconds = autoCloseSeconds;
         _k = DeviceDpi / 96f;
 
         Text = L.T("Haraka — water");
@@ -85,6 +83,14 @@ public sealed class WaterToast : Form
     int S(float v) => (int)MathF.Round(v * _k);
     double Now => _clock.Elapsed.TotalSeconds;
 
+    /// <summary>Time's up (see <see cref="Attention"/>): fade away quietly, unless the glass is filling.</summary>
+    public void Expire()
+    {
+        if (_closingAt >= 0 || _drankAt >= 0 || IsDisposed) return;
+        if (!Visible) { Close(); return; }
+        _closingAt = Now;
+    }
+
     void OnFrame()
     {
         double t = Now;
@@ -92,7 +98,6 @@ public sealed class WaterToast : Form
         {
             Opacity = Math.Min(1, t / 0.25);
             if (_drankAt >= 0 && t - _drankAt > 1.4) _closingAt = t;              // let the glass fill, then go
-            else if (_drankAt < 0 && t > _autoCloseSeconds) _closingAt = t;       // ignored: fade away quietly
         }
         else
         {
