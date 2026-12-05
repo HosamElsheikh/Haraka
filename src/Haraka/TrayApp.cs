@@ -54,6 +54,7 @@ public sealed class TrayApp : ApplicationContext
         _tray = new NotifyIcon { Icon = _icons[2], Visible = true, Text = "Haraka" };
         _updater = new Updater(Notify, exe => RestartInto(exe, "updating to a new version", "--updated"));
         Updater.CleanUp();
+        if (Updater.InstalledExe is string installed) AutoStart.PointAt(installed);   // start with Windows = the copy that updates
 
         // ---- the features ----
         _calendar = new CalendarFeed(_s);
