@@ -25,7 +25,9 @@ public sealed class Updater
     static readonly HttpClient Http = CreateClient();
     static HttpClient CreateClient()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
+        // No overall limit: the exe carries its own .NET (~55 MB), which takes a while on a slow line. Download() gives up
+        // only when the connection stalls instead.
+        var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Haraka-updater", Current.ToString()));
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return http;
@@ -160,7 +162,8 @@ public sealed class Updater
         _nextCheck = Clock.Now + CheckEvery;
         try
         {
-            var json = await Http.GetStringAsync(LatestUrl);
+            string json;
+            using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1))) json = await Http.GetStringAsync(LatestUrl, cts.Token);
             if (Pick(json) is not Release rel || rel.Version <= Current || rel.Version == Skipped(InstalledExe))
             {
                 if (manual) _notify(L.T("Updates"), L.F("You have the latest version ({0}).", Current));
@@ -168,7 +171,7 @@ public sealed class Updater
             }
             if (manual) _notify(L.T("Updates"), L.F("Downloading version {0}…", rel.Version));
             var target = Path.Combine(Path.GetDirectoryName(InstalledExe)!, "Haraka.new.exe");
-            var bytes = await Http.GetByteArrayAsync(rel.Url);
+            var bytes = await Download(rel.Url);
             if (rel.Sha256 is string sha && !Convert.ToHexString(SHA256.HashData(bytes)).Equals(sha, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("the download doesn't match GitHub's checksum");
             if (bytes.Length < 100_000 || bytes[0] != 'M' || bytes[1] != 'Z') throw new InvalidDataException("the download isn't a program");
@@ -244,6 +247,26 @@ public sealed class Updater
         }
         catch { return false; }
         finally { p?.Dispose(); }
+    }
+
+    static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(60);
+
+    /// <summary>Downloads the whole file however long it takes, but gives up if no data arrives for a minute.</summary>
+    static async Task<byte[]> Download(string url)
+    {
+        using var cts = new CancellationTokenSource(StallLimit);
+        using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        response.EnsureSuccessStatusCode();
+        await using var body = await response.Content.ReadAsStreamAsync(cts.Token);
+        var buffer = new MemoryStream(response.Content.Headers.ContentLength is long n and > 0 and < int.MaxValue ? (int)n : 0);
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await body.ReadAsync(chunk, cts.Token)) > 0)
+        {
+            buffer.Write(chunk, 0, read);
+            cts.CancelAfter(StallLimit);   // data arrived: the stall clock starts again
+        }
+        return buffer.ToArray();
     }
 
     internal sealed record Release(Version Version, string Url, string? Sha256);
