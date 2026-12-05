@@ -621,7 +621,6 @@
   "Any game running full screen counts as a game": "أي لعبة بملء الشاشة تُعدّ لعبة",
   "Game programs (comma-separated)": "برامج الألعاب (مفصولة بفواصل)",
   "App": "التطبيق",
-  "Run the setup again": "أعد الإعداد من البداية",
   "Welcome to Haraka": "مرحبًا بك في حركة",
   "Your day": "يومك",
   "Haraka gets you moving every 30 minutes, with a stronger workout at the end of the day. When does your workday run?": "حركة يحرّكك كل 30 دقيقة، مع تمرين أقوى في نهاية اليوم. متى يبدأ يوم عملك وينتهي؟",
@@ -651,5 +650,17 @@
   "Workout": "التمرين",
   "Walks": "المشي",
   "Yes": "نعم",
-  "7-day average: {0}": "متوسط 7 أيام: {0}"
+  "7-day average: {0}": "متوسط 7 أيام: {0}",
+  "Settings": "الإعدادات",
+  "Version {0}": "الإصدار {0}",
+  "Setup": "الإعداد",
+  "Run again": "ابدأ من جديد",
+  "Go through the first-start questions again.": "راجع أسئلة البداية مرة أخرى.",
+  "Step {0} of {1}": "الخطوة {0} من {1}",
+  "When your day runs, and the small habits around it.": "متى يبدأ يومك وينتهي، والعادات الصغيرة حوله.",
+  "How often you move, and what you can use.": "كم مرة تتحرك، وما الذي يمكنك استخدامه.",
+  "Your daily goal and when to be reminded.": "هدفك اليومي ومتى نذكّرك.",
+  "Prayer times, the athan, and daily worship.": "مواقيت الصلاة والأذان والعبادات اليومية.",
+  "What counts as busy, so nothing interrupts you.": "ما الذي يُعد انشغالًا، حتى لا يقاطعك شيء.",
+  "Sound, language and startup.": "الصوت واللغة والتشغيل مع ويندوز."
 }

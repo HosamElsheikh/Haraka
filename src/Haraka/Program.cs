@@ -57,6 +57,13 @@ internal static class Program
             return;
         }
         // Haraka.exe --toast-preview <folder>  → renders the prayer / azkar / stand-up cards; --azkar-preview <folder> the azkar reader.
+        // Haraka.exe --settings-preview <folder>  → a PNG of every settings page and setup step (nothing is saved).
+        if (args.Length >= 2 && args[0] == "--settings-preview")
+        {
+            ApplicationConfiguration.Initialize();
+            SettingsForm.RenderPreview(args[1]);
+            return;
+        }
         if (args.Length >= 2 && args[0] == "--toast-preview")
         {
             InfoToast.RenderPreview(args[1]);

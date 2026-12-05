@@ -1,13 +1,12 @@
 namespace Haraka;
 
 /// <summary>
-/// Building blocks for the settings window and the first-run setup, in the app's dark look: a vertical page of rows
-/// (a check box, a label with a drop-down, a text box, a note), each saving as soon as it changes.
+/// Building blocks for the settings window and the first-run setup, in the app's dark look: pages of rounded cards,
+/// each row a setting (a switch, a drop-down or a text field) that saves as soon as it changes.
 /// </summary>
 internal static class SettingsUi
 {
-    public static readonly Color Back = Color.FromArgb(24, 27, 38), Field = Color.FromArgb(44, 49, 66), Text = Color.FromArgb(240, 242, 247),
-                                 Muted = Color.FromArgb(160, 170, 192), Mint = Color.FromArgb(79, 209, 165);
+    public static readonly Color Back = Ui.Window, Field = Ui.Field, Text = Ui.Text, Muted = Color.FromArgb(160, 170, 192), Mint = Ui.Mint;
 
     public static void Style(Form f, string title, Size size)
     {
@@ -24,81 +23,44 @@ internal static class SettingsUi
         f.MinimumSize = new Size(480, 400);
     }
 
-    /// <summary>A page: rows stacked from the top, scrolling when they don't fit.</summary>
-    public static FlowLayoutPanel Page() => new()
+    public static void Check(SettingsPage page, string text, Func<bool> get, Action<bool> set, Action changed, string? detail = null)
     {
-        Dock = DockStyle.Fill,
-        FlowDirection = FlowDirection.TopDown,
-        WrapContents = false,
-        AutoScroll = true,
-        Padding = new Padding(16, 12, 16, 12),
-        BackColor = Back,
-    };
-
-    public static void Heading(Control page, string text) => page.Controls.Add(new Label
-    {
-        Text = text, AutoSize = true, Font = new Font("Segoe UI Semibold", 11f), ForeColor = Mint, Margin = new Padding(0, 10, 0, 4),
-    });
-
-    public static void Note(Control page, string text) => page.Controls.Add(new Label
-    {
-        Text = text, AutoSize = true, MaximumSize = new Size(520, 0), ForeColor = Muted, Margin = new Padding(0, 2, 0, 8),
-    });
-
-    public static CheckBox Check(Control page, string text, Func<bool> get, Action<bool> set, Action changed)
-    {
-        var c = new CheckBox { Text = text, Checked = get(), AutoSize = true, ForeColor = Text, Margin = new Padding(0, 4, 0, 4) };
-        c.CheckedChanged += (_, _) => { set(c.Checked); changed(); };
-        page.Controls.Add(c);
-        return c;
+        var t = new Toggle();
+        t.Set(get());
+        t.CheckedChanged += (_, _) => { set(t.Checked); changed(); };
+        page.Row(text, t, detail);
     }
 
-    public static ComboBox Choice<T>(Control page, string label, IEnumerable<T> values, Func<T, string> name, Func<T> get, Action<T> set, Action changed)
+    public static void Choice<T>(SettingsPage page, string label, IEnumerable<T> values, Func<T, string> name, Func<T> get, Action<T> set, Action changed)
         where T : notnull
     {
-        var row = Row(page, label);
         var items = values.ToList();
-        var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300, BackColor = Field, ForeColor = Text, FlatStyle = FlatStyle.Flat };
+        var box = new Picker();
         foreach (var v in items) box.Items.Add(name(v));
         int at = items.FindIndex(v => EqualityComparer<T>.Default.Equals(v, get()));
         if (at < 0) { box.Items.Add(name(get())); items.Add(get()); at = items.Count - 1; }   // a value set by hand: keep it
-        box.SelectedIndex = at;
+        box.Set(at);
         box.SelectedIndexChanged += (_, _) => { if (box.SelectedIndex >= 0) { set(items[box.SelectedIndex]); changed(); } };
-        row.Controls.Add(box);
-        return box;
+        page.Row(label, box);
     }
 
-    public static TextBox Input(Control page, string label, Func<string> get, Action<string> set, Action changed, int width = 300)
+    public static void Input(SettingsPage page, string label, Func<string> get, Action<string> set, Action changed, string? placeholder = null)
     {
-        var row = Row(page, label);
-        var box = new TextBox { Text = get(), Width = width, BackColor = Field, ForeColor = Text, BorderStyle = BorderStyle.FixedSingle };
+        var field = new TextField();
+        var box = field.Box;
+        box.Text = get();
+        if (placeholder is not null) box.PlaceholderText = placeholder;
         void Commit() { if (box.Text.Trim() != get()) { set(box.Text.Trim()); changed(); } }
         box.Leave += (_, _) => Commit();
         box.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { Commit(); e.SuppressKeyPress = true; } };
-        row.Controls.Add(box);
-        return box;
-    }
-
-    static FlowLayoutPanel Row(Control page, string label)
-    {
-        var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 3, 0, 3), BackColor = Back };
-        row.Controls.Add(new Label { Text = label, Width = 220, AutoEllipsis = true, ForeColor = Text, TextAlign = ContentAlignment.MiddleLeft, Height = 26 });
-        page.Controls.Add(row);
-        return row;
-    }
-
-    public static Button Button(string text, Tone tone)
-    {
-        var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI Semibold", 9.5f), Cursor = Cursors.Hand, Height = 32, Width = 120 };
-        Tones.Apply(b, tone, Mint, Back);
-        return b;
+        page.Row(label, field);
     }
 
     public static string Minutes(int v) => L.F("{0} min", v);
 
     // ---- pages shared by the settings window and the first-run setup ----
 
-    public static void WorkdayRows(Control p, Settings s, Action changed)
+    public static void WorkdayRows(SettingsPage p, Settings s, Action changed)
     {
         Choice(p, L.T("Workday starts at"), new[] { 7 * 60, 7 * 60 + 30, 8 * 60, 8 * 60 + 30, 9 * 60, 9 * 60 + 30, 10 * 60 }, MenuHelpers.Clock,
             () => s.Workday.StartMinutes, v => s.Workday.StartMinutes = v, changed);
@@ -109,7 +71,7 @@ internal static class SettingsUi
             () => s.Workday.Days, v => s.Workday.Days = v, changed);
     }
 
-    public static void FeatureRows(Control p, Settings s, Action changed)
+    public static void FeatureRows(SettingsPage p, Settings s, Action changed)
     {
         Check(p, L.T("Exercise breaks every 30 minutes"), () => s.Breaks.Enabled, v => s.Breaks.Enabled = v, changed);
         Check(p, L.T("Daily routine (lunch, eye rest, wrap-up…)"), () => s.Routine.Enabled, v => s.Routine.Enabled = v, changed);
@@ -120,134 +82,197 @@ internal static class SettingsUi
         Check(p, L.T("Stretch break after each game"), () => s.Games.AfterGameBreak, v => s.Games.AfterGameBreak = v, changed);
     }
 
-    public static void GearRows(Control p, Settings s, Action changed)
+    public static void GearRows(SettingsPage p, Settings s, Action changed)
     {
         foreach (var (gear, name, unlocks) in GearInfo.Items)
-            Check(p, $"{L.T(name)}  ·  {L.F("Unlocks: {0}", L.T(unlocks))}", () => s.Training.Gear.HasFlag(gear),
-                v => s.Training.Gear = v ? s.Training.Gear | gear : s.Training.Gear & ~gear, changed);
+            Check(p, L.T(name), () => s.Training.Gear.HasFlag(gear),
+                v => s.Training.Gear = v ? s.Training.Gear | gear : s.Training.Gear & ~gear, changed, L.F("Unlocks: {0}", L.T(unlocks)));
     }
 }
 
 /// <summary>
-/// Every setting in one window, a page per feature, each change saved at once. The tray menus keep the quick actions
-/// (take a break now, I drank a glass, test the athan); this window is for setting things up.
+/// Every setting in one window: a sidebar with a page per feature, each change saved at once. The tray menus keep the
+/// quick actions (take a break now, I drank a glass, test the athan); this window is for setting things up.
 /// </summary>
 public sealed class SettingsForm : Form
 {
-    readonly Settings _s;
-    readonly Action _changed;
-    readonly TabControl _tabs;
+    readonly NavList _nav = new() { Dock = DockStyle.Left };
+    readonly Panel _host = new() { Dock = DockStyle.Fill, BackColor = Ui.Window };
+    readonly List<SettingsPage> _pages = new();
 
-    public int PageCount => _tabs.TabPages.Count;
+    public int PageCount => _pages.Count;
 
     /// <param name="changed">Something changed (the tray app refreshes sounds, icons and the status line).</param>
     /// <param name="restart">Restarts Haraka (a new language).</param>
     public SettingsForm(Settings s, Action changed, Action restart)
     {
-        _s = s;
-        _changed = () => { s.Save(); changed(); };
-        SettingsUi.Style(this, L.T("Haraka settings"), new Size(640, 560));
-        _tabs = new TabControl { Dock = DockStyle.Fill, RightToLeftLayout = L.Rtl, Padding = new Point(12, 6) };
-        Controls.Add(_tabs);
+        Ui.AllowDarkApp();
+        Action save = () => { s.Save(); changed(); };
+        SettingsUi.Style(this, L.T("Haraka settings"), new Size(920, 640));
+        Ui.HandMirrored(this);
+        if (L.Rtl) _nav.Dock = DockStyle.Right;
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(LogicalToDeviceUnits(920), LogicalToDeviceUnits(640));
+        MinimumSize = new Size(LogicalToDeviceUnits(720), LogicalToDeviceUnits(480));
+        _nav.Width = LogicalToDeviceUnits(232);
+        _nav.Footer = L.F("Version {0}", Updater.Current);
+        _nav.SelectedIndexChanged += (_, _) => ShowPage(_nav.SelectedIndex);
+        Controls.Add(_host);
+        Controls.Add(_nav);
 
-        Add(L.T("Features"), p =>
+        Add(L.T("Features"), NavList.Glyph(""), L.T("Switch off what you don't need. A feature that's off shows no cards, and its tray icon goes away."), p =>
+            SettingsUi.FeatureRows(p, s, save));
+        Add(L.T("Workday"), NavList.Glyph(""), L.T("When your day runs, and the small habits around it."), p =>
         {
-            SettingsUi.Note(p, L.T("Switch off what you don't need. A feature that's off shows no cards, and its tray icon goes away."));
-            SettingsUi.FeatureRows(p, s, _changed);
-        });
-        Add(L.T("Workday"), p =>
-        {
-            SettingsUi.WorkdayRows(p, s, _changed);
+            SettingsUi.WorkdayRows(p, s, save);
             SettingsUi.Choice(p, L.T("Lunch reminder"), new[] { -1, 12 * 60, 12 * 60 + 30, 13 * 60, 13 * 60 + 30, 14 * 60, 14 * 60 + 30, 15 * 60 },
-                v => v < 0 ? L.T("Off") : MenuHelpers.Clock(v), () => s.Workday.LunchMinutes, v => s.Workday.LunchMinutes = v, _changed);
-            SettingsUi.Heading(p, L.T("Daily routine"));
-            SettingsUi.Check(p, L.T("Eye rest every 20 minutes (20-20-20)"), () => s.Routine.EyeRest, v => s.Routine.EyeRest = v, _changed);
-            SettingsUi.Check(p, L.T("Stand up on audio-only calls"), () => s.Routine.StandOnCalls, v => s.Routine.StandOnCalls = v, _changed);
-            SettingsUi.Check(p, L.T("Weekly desk check"), () => s.Routine.DeskCheck, v => s.Routine.DeskCheck = v, _changed);
-            SettingsUi.Check(p, L.T("End-of-day wrap-up"), () => s.Routine.WrapUp, v => s.Routine.WrapUp = v, _changed);
-            SettingsUi.Input(p, L.T("Calendar link (free/busy ICS)"), () => s.Routine.CalendarUrl, v => s.Routine.CalendarUrl = v, _changed);
+                v => v < 0 ? L.T("Off") : MenuHelpers.Clock(v), () => s.Workday.LunchMinutes, v => s.Workday.LunchMinutes = v, save);
+            p.Heading(L.T("Daily routine"));
+            SettingsUi.Check(p, L.T("Eye rest every 20 minutes (20-20-20)"), () => s.Routine.EyeRest, v => s.Routine.EyeRest = v, save);
+            SettingsUi.Check(p, L.T("Stand up on audio-only calls"), () => s.Routine.StandOnCalls, v => s.Routine.StandOnCalls = v, save);
+            SettingsUi.Check(p, L.T("Weekly desk check"), () => s.Routine.DeskCheck, v => s.Routine.DeskCheck = v, save);
+            SettingsUi.Check(p, L.T("End-of-day wrap-up"), () => s.Routine.WrapUp, v => s.Routine.WrapUp = v, save);
+            SettingsUi.Input(p, L.T("Calendar link (free/busy ICS)"), () => s.Routine.CalendarUrl, v => s.Routine.CalendarUrl = v, save, "https://…");
         });
-        Add(L.T("Breaks"), p =>
+        Add(L.T("Breaks"), NavList.Glyph(""), L.T("How often you move, and what you can use."), p =>
         {
-            SettingsUi.Choice(p, L.T("Sit interval"), new[] { 25, 30, 45, 60 }, SettingsUi.Minutes, () => s.Breaks.SitMinutes, v => s.Breaks.SitMinutes = v, _changed);
-            SettingsUi.Choice(p, L.T("Break length"), new[] { 2, 3, 5 }, SettingsUi.Minutes, () => s.Breaks.BreakMinutes, v => s.Breaks.BreakMinutes = v, _changed);
-            SettingsUi.Choice(p, L.T("Snooze"), new[] { 3, 5, 10 }, SettingsUi.Minutes, () => s.Breaks.SnoozeMinutes, v => s.Breaks.SnoozeMinutes = v, _changed);
-            SettingsUi.Check(p, L.T("Office mode (nothing on the floor)"), () => s.Training.Office, v => s.Training.Office = v, _changed);
-            SettingsUi.Heading(p, L.T("My equipment"));
-            SettingsUi.GearRows(p, s, _changed);
+            SettingsUi.Choice(p, L.T("Sit interval"), new[] { 25, 30, 45, 60 }, SettingsUi.Minutes, () => s.Breaks.SitMinutes, v => s.Breaks.SitMinutes = v, save);
+            SettingsUi.Choice(p, L.T("Break length"), new[] { 2, 3, 5 }, SettingsUi.Minutes, () => s.Breaks.BreakMinutes, v => s.Breaks.BreakMinutes = v, save);
+            SettingsUi.Choice(p, L.T("Snooze"), new[] { 3, 5, 10 }, SettingsUi.Minutes, () => s.Breaks.SnoozeMinutes, v => s.Breaks.SnoozeMinutes = v, save);
+            SettingsUi.Check(p, L.T("Office mode (nothing on the floor)"), () => s.Training.Office, v => s.Training.Office = v, save);
+            p.Heading(L.T("My equipment"));
+            SettingsUi.GearRows(p, s, save);
         });
-        Add(L.T("Water"), p =>
+        Add(L.T("Water"), NavList.Drop, L.T("Your daily goal and when to be reminded."), p =>
         {
             SettingsUi.Choice(p, L.T("Daily goal"), new[] { 0, 1000, 1500, 2000, 2500 },
                 ml => ml == 0 ? L.T("Automatic (from the weather)") : L.F("{0} L", (ml / 1000.0).ToString("0.0")),
-                () => s.Water.GoalMlOverride, v => s.Water.GoalMlOverride = v, _changed);
+                () => s.Water.GoalMlOverride, v => s.Water.GoalMlOverride = v, save);
             SettingsUi.Choice(p, L.T("Remind me from"), new[] { 6, 7, 8, 9, 10, 11, 12 }.Select(h => h * 60), MenuHelpers.Clock,
-                () => s.Water.FromMinutes, v => s.Water.FromMinutes = v, _changed);
+                () => s.Water.FromMinutes, v => s.Water.FromMinutes = v, save);
             SettingsUi.Choice(p, L.T("Until"), new[] { 20, 21, 22, 23, 24 }.Select(h => h * 60), MenuHelpers.Clock,
-                () => s.Water.UntilMinutes, v => s.Water.UntilMinutes = v, _changed);
-            SettingsUi.Check(p, L.T("Water sound"), () => s.Water.Sound, v => s.Water.Sound = v, _changed);
-            SettingsUi.Input(p, L.T("My city (empty = automatic)"), () => s.Location.City, v => s.Location.City = v, _changed);
+                () => s.Water.UntilMinutes, v => s.Water.UntilMinutes = v, save);
+            SettingsUi.Check(p, L.T("Water sound"), () => s.Water.Sound, v => s.Water.Sound = v, save);
+            SettingsUi.Input(p, L.T("My city (empty = automatic)"), () => s.Location.City, v => s.Location.City = v, save);
         });
-        Add(L.T("Prayer"), p =>
+        Add(L.T("Prayer"), NavList.Crescent, L.T("Prayer times, the athan, and daily worship."), p =>
         {
             SettingsUi.Choice(p, L.T("Calculation method"), new[] { PrayerTimes.Auto }.Concat(PrayerTimes.Methods.Select(x => x.Name)),
-                n => n == PrayerTimes.Auto ? L.T("Automatic (by country)") : L.T(n), () => s.Prayers.Method, v => s.Prayers.Method = v, _changed);
+                n => n == PrayerTimes.Auto ? L.T("Automatic (by country)") : L.T(n), () => s.Prayers.Method, v => s.Prayers.Method = v, save);
             SettingsUi.Choice(p, L.T("Heads-up before prayers"), new[] { 0, 5, 10, 15, 20 },
-                v => v == 0 ? L.T("Off") : L.F("{0} minutes before", v), () => s.Prayers.HeadsUpMinutes, v => s.Prayers.HeadsUpMinutes = v, _changed);
+                v => v == 0 ? L.T("Off") : L.F("{0} minutes before", v), () => s.Prayers.HeadsUpMinutes, v => s.Prayers.HeadsUpMinutes = v, save);
             SettingsUi.Choice(p, L.T("Before Jumu'ah (Fridays)"), new[] { 0, 20, 30, 45, 60 },
-                v => v == 0 ? L.T("Same as other prayers") : L.F("{0} minutes before", v), () => s.Prayers.JumuahHeadsUpMinutes, v => s.Prayers.JumuahHeadsUpMinutes = v, _changed);
-            SettingsUi.Heading(p, L.T("Athan in meetings"));
+                v => v == 0 ? L.T("Same as other prayers") : L.F("{0} minutes before", v), () => s.Prayers.JumuahHeadsUpMinutes, v => s.Prayers.JumuahHeadsUpMinutes = v, save);
+            p.Heading(L.T("Athan in meetings"));
             SettingsUi.Choice(p, L.T("Length"), new[] { 8, 10, 12, 15, 18, 22, 26 }, v => L.F("First {0} seconds", v),
-                () => s.Prayers.MeetingSeconds, v => s.Prayers.MeetingSeconds = v, _changed);
+                () => s.Prayers.MeetingSeconds, v => s.Prayers.MeetingSeconds = v, save);
             SettingsUi.Choice(p, L.T("Volume"), new[] { 10, 15, 25, 35, 50 }, v => L.F("Volume {0}%", v),
-                () => s.Prayers.MeetingVolume, v => s.Prayers.MeetingVolume = v, _changed);
-            SettingsUi.Heading(p, L.T("Quran and sunnah"));
+                () => s.Prayers.MeetingVolume, v => s.Prayers.MeetingVolume = v, save);
+            p.Heading(L.T("Quran and sunnah"));
             SettingsUi.Choice(p, L.T("Daily reading"), new[] { 0, 1, 2, 4, 5, 10, 20 },
-                v => v == 0 ? L.T("Off") : v == 20 ? L.T("One juz' (20 pages)") : L.F("{0} pages", v), () => s.Faith.QuranPages, v => s.Faith.QuranPages = v, _changed);
-            SettingsUi.Choice(p, L.T("Remind me after"), Enum.GetNames<Prayer>(), n => L.T(n), () => s.Faith.QuranAfter, v => s.Faith.QuranAfter = v, _changed);
-            SettingsUi.Check(p, L.T("Duha reminder"), () => s.Faith.Duha, v => s.Faith.Duha = v, _changed);
-            SettingsUi.Check(p, L.T("Sunnah prayers on the athan card"), () => s.Faith.Sunnah, v => s.Faith.Sunnah = v, _changed);
+                v => v == 0 ? L.T("Off") : v == 20 ? L.T("One juz' (20 pages)") : L.F("{0} pages", v), () => s.Faith.QuranPages, v => s.Faith.QuranPages = v, save);
+            SettingsUi.Choice(p, L.T("Remind me after"), Enum.GetNames<Prayer>(), n => L.T(n), () => s.Faith.QuranAfter, v => s.Faith.QuranAfter = v, save);
+            SettingsUi.Check(p, L.T("Duha reminder"), () => s.Faith.Duha, v => s.Faith.Duha = v, save);
+            SettingsUi.Check(p, L.T("Sunnah prayers on the athan card"), () => s.Faith.Sunnah, v => s.Faith.Sunnah = v, save);
             SettingsUi.Choice(p, L.T("Wind-down before bed"), new[] { -1, 21 * 60 + 30, 22 * 60, 22 * 60 + 30, 23 * 60, 23 * 60 + 30, 24 * 60 },
-                v => v < 0 ? L.T("Off") : L.F("Bedtime {0}", MenuHelpers.Clock(v % (24 * 60))), () => s.Faith.BedtimeMinutes, v => s.Faith.BedtimeMinutes = v, _changed);
+                v => v < 0 ? L.T("Off") : L.F("Bedtime {0}", MenuHelpers.Clock(v % (24 * 60))), () => s.Faith.BedtimeMinutes, v => s.Faith.BedtimeMinutes = v, save);
         });
-        Add(L.T("Calls and games"), p =>
+        Add(L.T("Calls and games"), NavList.Glyph(""), L.T("What counts as busy, so nothing interrupts you."), p =>
         {
             SettingsUi.Choice(p, L.T("A call is"), new[] { "Any", "Teams" },
                 v => v == "Teams" ? L.T("Microsoft Teams only") : L.T("Any app using the microphone or camera"),
-                () => s.Detect.CallApps, v => s.Detect.CallApps = v, _changed);
-            SettingsUi.Note(p, L.T("In a call: no exercise window, only small cards meant for calls; the athan plays quietly."));
-            SettingsUi.Check(p, L.T("Nothing pops up while I present or share my screen"), () => s.Detect.QuietWhenPresenting, v => s.Detect.QuietWhenPresenting = v, _changed);
-            SettingsUi.Note(p, L.T("Covers full-screen apps, presentation mode, and the sharing bars of Teams, Zoom and browsers."));
-            SettingsUi.Heading(p, L.T("Games"));
-            SettingsUi.Check(p, L.T("Any game running full screen counts as a game"), () => s.Games.FullScreen, v => s.Games.FullScreen = v, _changed);
+                () => s.Detect.CallApps, v => s.Detect.CallApps = v, save);
+            p.Note(L.T("In a call: no exercise window, only small cards meant for calls; the athan plays quietly."));
+            SettingsUi.Check(p, L.T("Nothing pops up while I present or share my screen"), () => s.Detect.QuietWhenPresenting, v => s.Detect.QuietWhenPresenting = v, save);
+            p.Note(L.T("Covers full-screen apps, presentation mode, and the sharing bars of Teams, Zoom and browsers."));
+            p.Heading(L.T("Games"));
+            SettingsUi.Check(p, L.T("Any game running full screen counts as a game"), () => s.Games.FullScreen, v => s.Games.FullScreen = v, save);
             SettingsUi.Input(p, L.T("Game programs (comma-separated)"), () => string.Join(", ", s.Games.Processes),
-                v => s.Games.Processes = v.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), _changed);
+                v => s.Games.Processes = v.Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), save);
             SettingsUi.Choice(p, L.T("Only after games of at least"), new[] { 0, 5, 10, 15, 20 }, v => v == 0 ? L.T("Any length") : SettingsUi.Minutes(v),
-                () => s.Games.MinMinutes, v => s.Games.MinMinutes = v, _changed);
+                () => s.Games.MinMinutes, v => s.Games.MinMinutes = v, save);
         });
-        Add(L.T("App"), p =>
+        Add(L.T("App"), NavList.Glyph(""), L.T("Sound, language and startup."), p =>
         {
             SettingsUi.Choice(p, L.T("Notification sound"), Sounds.Themes, t => L.T(t), () => s.App.SoundTheme,
-                v => { s.App.SoundTheme = Sounds.Theme = v; Sounds.Play(SoundCue.BreakStart); }, _changed);
+                v => { s.App.SoundTheme = Sounds.Theme = v; Sounds.Play(SoundCue.BreakStart); }, save);
             SettingsUi.Choice(p, L.T("Language"), new[] { "" }.Concat(L.Languages.Select(l => l.Code)),
                 c => c == "" ? L.T("Automatic (Windows' language)") : L.Languages.First(l => l.Code == c).Name,
-                () => s.App.Language, v => { s.App.Language = v; s.Save(); restart(); }, _changed);
+                () => s.App.Language, v => { s.App.Language = v; s.Save(); restart(); }, save);
             SettingsUi.Check(p, L.T("Start with Windows"), () => AutoStart.IsEnabled, AutoStart.Set, () => { });
-            var setup = SettingsUi.Button(L.T("Run the setup again"), Tone.Touch);
-            setup.Width = 200;
-            setup.Margin = new Padding(0, 14, 0, 0);
+            var setup = new PillButton(L.T("Run again"), Tone.Touch);
             setup.Click += (_, _) => SetupWizard.Run(s, changed);
-            p.Controls.Add(setup);
+            p.Row(L.T("Setup"), setup, L.T("Go through the first-start questions again."));
         });
+        ShowPage(0);
     }
 
-    void Add(string title, Action<FlowLayoutPanel> build)
+    void Add(string title, Action<Graphics, RectangleF, Color> icon, string subtitle, Action<SettingsPage> build)
     {
-        var page = new TabPage(title) { BackColor = SettingsUi.Back, ForeColor = SettingsUi.Text };
-        var panel = SettingsUi.Page();
-        build(panel);
-        page.Controls.Add(panel);
-        _tabs.TabPages.Add(page);
+        var page = new SettingsPage(title, subtitle) { Visible = false };
+        build(page);
+        _pages.Add(page);
+        _host.Controls.Add(page);
+        _nav.Add(new NavList.Item(title, icon));
+    }
+
+    /// <summary>Shows a page (also from the --settings-preview renderer).</summary>
+    internal void ShowPage(int index)
+    {
+        Focus();   // a text box that loses focus saves what you typed
+        for (int i = 0; i < _pages.Count; i++) _pages[i].Visible = i == index;
+        _nav.SelectedIndex = index;
+    }
+
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Ui.DarkTitleBar(this, Ui.Sidebar); }
+
+    /// <summary>Haraka.exe --settings-preview &lt;folder&gt;: a PNG of every settings page and setup step (nothing is saved).</summary>
+    internal static void RenderPreview(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        Settings.DisableSaving = true;
+        var s = Settings.Load();
+        using (var form = new SettingsForm(s, () => { }, () => { }) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) })
+        {
+            form.Show();
+            for (int i = 0; i < form.PageCount; i++)
+            {
+                form.ShowPage(i);
+                Snapshot(form, Path.Combine(dir, $"settings-{i + 1}.png"));
+            }
+            // An open drop-down (a separate window, so this one is taken from the screen).
+            form.ShowPage(1);
+            form.Activate();
+            var picker = form._pages[1].Controls.OfType<Card>().First().Rows.Select(r => r.Editor).OfType<Picker>().First();
+            picker.Open();
+            for (int i = 0; i < 15; i++) { Application.DoEvents(); Thread.Sleep(20); }
+            using var shot = new Bitmap(form.Width, form.Height);
+            using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(form.Location, Point.Empty, form.Size);
+            shot.Save(Path.Combine(dir, "settings-menu.png"));
+        }
+        using var wizard = new SetupWizard(s, () => { }) { StartPosition = FormStartPosition.Manual, Location = new Point(40, 40) };
+        wizard.Show();
+        for (int i = 0; i < wizard.StepCount; i++)
+        {
+            wizard.Go(i);
+            Snapshot(wizard, Path.Combine(dir, $"setup-{i + 1}.png"));
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+
+    internal static void Snapshot(Form f, string file)
+    {
+        f.PerformLayout();
+        for (int i = 0; i < 10; i++) { Application.DoEvents(); Thread.Sleep(20); }
+        using var bmp = new Bitmap(f.Width, f.Height);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            var hdc = g.GetHdc();
+            PrintWindow(f.Handle, hdc, 2);   // PW_RENDERFULLCONTENT: the title bar too
+            g.ReleaseHdc(hdc);
+        }
+        bmp.Save(file);
     }
 }
 
@@ -257,45 +282,45 @@ public sealed class SettingsForm : Form
 /// </summary>
 public sealed class SetupWizard : Form
 {
-    readonly Panel _host = new() { Dock = DockStyle.Fill, BackColor = SettingsUi.Back };
-    readonly List<(string Title, Action<FlowLayoutPanel> Build)> _steps = new();
-    readonly Label _title = new() { Dock = DockStyle.Top, Height = 48, Font = new Font("Segoe UI Semibold", 14f), ForeColor = SettingsUi.Mint, Padding = new Padding(16, 12, 16, 0) };
-    readonly Button _back, _next, _skip;
+    readonly Panel _host = new() { Dock = DockStyle.Fill, BackColor = Ui.Window };
+    readonly List<(string Title, string Intro, Action<SettingsPage> Build)> _steps = new();
+    readonly StepBar _bar;
+    readonly PillButton _back, _next, _skip;
     int _step;
 
     public static void Run(Settings s, Action changed) => new SetupWizard(s, changed).Show();
 
-    SetupWizard(Settings s, Action changed)
+    internal int StepCount => _steps.Count;
+
+    internal SetupWizard(Settings s, Action changed)
     {
+        Ui.AllowDarkApp();
         Action save = () => { s.Save(); changed(); };
-        SettingsUi.Style(this, L.T("Welcome to Haraka"), new Size(600, 520));
-        _steps.Add((L.T("Your day"), p =>
+        SettingsUi.Style(this, L.T("Welcome to Haraka"), new Size(640, 560));
+        Ui.HandMirrored(this);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(LogicalToDeviceUnits(680), LogicalToDeviceUnits(600));
+        _steps.Add((L.T("Your day"), L.T("Haraka gets you moving every 30 minutes, with a stronger workout at the end of the day. When does your workday run?"),
+            p => SettingsUi.WorkdayRows(p, s, save)));
+        _steps.Add((L.T("What you own"), L.T("Nothing is needed: a door frame is enough. Tick what you have and the workouts use it."), p =>
         {
-            SettingsUi.Note(p, L.T("Haraka gets you moving every 30 minutes, with a stronger workout at the end of the day. When does your workday run?"));
-            SettingsUi.WorkdayRows(p, s, save);
-        }));
-        _steps.Add((L.T("What you own"), p =>
-        {
-            SettingsUi.Note(p, L.T("Nothing is needed: a door frame is enough. Tick what you have and the workouts use it."));
             SettingsUi.GearRows(p, s, save);
             SettingsUi.Check(p, L.T("Office mode (nothing on the floor)"), () => s.Training.Office, v => s.Training.Office = v, save);
         }));
-        _steps.Add((L.T("What you want"), p => SettingsUi.FeatureRows(p, s, save)));
-        _steps.Add((L.T("Where you are"), p =>
+        _steps.Add((L.T("What you want"), L.T("Switch off what you don't need. A feature that's off shows no cards, and its tray icon goes away."),
+            p => SettingsUi.FeatureRows(p, s, save)));
+        _steps.Add((L.T("Where you are"), L.T("Your city sets the weather (for water) and the prayer times. Leave it empty to find it from your connection."), p =>
         {
-            SettingsUi.Note(p, L.T("Your city sets the weather (for water) and the prayer times. Leave it empty to find it from your connection."));
             SettingsUi.Input(p, L.T("My city (empty = automatic)"), () => s.Location.City, v => s.Location.City = v, save);
-            SettingsUi.Note(p, L.T("That's it. Everything is in the tray menu → Haraka → Settings."));
+            p.Note(L.T("That's it. Everything is in the tray menu → Haraka → Settings."));
         }));
 
-        _skip = SettingsUi.Button(L.T("Skip"), Tone.Danger);
-        _back = SettingsUi.Button(L.T("Back"), Tone.Touch);
-        _next = SettingsUi.Button(L.T("Next"), Tone.Primary);
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(12, 10, 12, 10), BackColor = SettingsUi.Back };
-        bar.Controls.AddRange(new Control[] { _next, _back, _skip });   // right to left: Next at the end of the row
+        _skip = new PillButton(L.T("Skip"), Tone.Danger);
+        _back = new PillButton(L.T("Back"), Tone.Touch);
+        _next = new PillButton(L.T("Next"), Tone.Primary);
+        _bar = new StepBar(_steps.Count, _skip, _back, _next) { Dock = DockStyle.Bottom, Height = LogicalToDeviceUnits(68) };
         Controls.Add(_host);
-        Controls.Add(_title);
-        Controls.Add(bar);
+        Controls.Add(_bar);
 
         _skip.Click += (_, _) => Close();
         _back.Click += (_, _) => Go(_step - 1);
@@ -303,16 +328,72 @@ public sealed class SetupWizard : Form
         Go(0);
     }
 
-    void Go(int step)
+    internal void Go(int step)
     {
         _step = Math.Clamp(step, 0, _steps.Count - 1);
         Focus();   // a text box that loses focus saves what you typed
-        _host.Controls.Clear();
-        var page = SettingsUi.Page();
-        _steps[_step].Build(page);
+        foreach (Control c in _host.Controls.Cast<Control>().ToList()) c.Dispose();
+        var (title, intro, build) = _steps[_step];
+        var page = new SettingsPage(title, intro, L.F("Step {0} of {1}", _step + 1, _steps.Count));
+        build(page);
         _host.Controls.Add(page);
-        _title.Text = $"{_step + 1}/{_steps.Count}  ·  {_steps[_step].Title}";
+        _bar.Step = _step;
         _back.Enabled = _step > 0;
         _next.Text = _step == _steps.Count - 1 ? L.T("Done") : L.T("Next");
+        _next.Invalidate();
+    }
+
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Ui.DarkTitleBar(this, Ui.Sidebar); }
+
+    /// <summary>The wizard's bottom bar: progress dots on one side, Skip / Back / Next on the other.</summary>
+    sealed class StepBar : Panel
+    {
+        readonly int _count;
+        readonly Control[] _buttons;
+        int _step;
+
+        public StepBar(int count, params Control[] buttons)
+        {
+            _count = count;
+            _buttons = buttons;
+            BackColor = Ui.Sidebar;
+            DoubleBuffered = true;
+            Controls.AddRange(buttons);
+        }
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public int Step { get => _step; set { _step = value; Invalidate(); } }
+
+        int Px(int v) => LogicalToDeviceUnits(v);
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            int x = Width - Px(24);
+            foreach (var b in _buttons.Reverse())   // Next at the far end, then Back, then Skip
+            {
+                x -= b.Width;
+                var r = new Rectangle(x, (Height - b.Height) / 2, b.Width, b.Height);
+                b.Bounds = Ui.Mirror(r, Width);
+                x -= Px(8);
+            }
+            base.OnLayout(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Ui.Smooth(g);
+            using (var line = new Pen(Ui.Line, 1)) g.DrawLine(line, 0, 0, Width, 0);
+            int x = Px(28), cy = Height / 2;
+            for (int i = 0; i < _count; i++)
+            {
+                int w = i == _step ? Px(22) : Px(8);
+                var dot = Ui.Mirror(new Rectangle(x, cy - Px(4), w, Px(8)), Width);
+                using var path = Ui.Round(dot, Px(4));
+                using var b = new SolidBrush(i == _step ? Ui.Mint : i < _step ? Ui.Mix(Ui.Mint, Ui.Sidebar, 0.55f) : Ui.FieldLine);
+                g.FillPath(b, path);
+                x += w + Px(6);
+            }
+        }
     }
 }
