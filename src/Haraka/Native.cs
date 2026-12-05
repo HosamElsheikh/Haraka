@@ -41,6 +41,23 @@ public static class AutoStart
     }
 
     /// <summary>
+    /// The installed copy (the one that updates itself) takes over an existing start-with-Windows entry that points at
+    /// another exe, e.g. the copy first run from Downloads: that one never updates and may since have broken. Leaves
+    /// the Task Manager on/off switch as it is, and adds no entry if there is none.
+    /// </summary>
+    public static void PointAt(string exe)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            if (key?.GetValue(ValueName) is not string current) return;
+            var wanted = $"\"{exe}\"";
+            if (!string.Equals(current, wanted, StringComparison.OrdinalIgnoreCase)) key.SetValue(ValueName, wanted);
+        }
+        catch { /* registry not writable: leave it */ }
+    }
+
+    /// <summary>
     /// The app was called StandUp before. If the old "StandUp" start-with-Windows entry exists, it is removed and the app
     /// registers under its new name (pointing at this exe), so it keeps starting with Windows exactly once.
     /// </summary>

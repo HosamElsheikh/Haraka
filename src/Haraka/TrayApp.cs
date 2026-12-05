@@ -50,6 +50,7 @@ public sealed class TrayApp : ApplicationContext
         // The updater has already started the new copy (and heard from it): this one just leaves.
         _updater = new Updater(Notify, _ => { _exitReason = "updating to a new version"; ExitThread(); });
         Updater.CleanUp();
+        if (Updater.InstalledExe is string installed) AutoStart.PointAt(installed);   // start with Windows = the copy that updates
 
         // ---- the tray menus: workouts, water, prayer and azkar ----
         var menu = new MenuBuilder();
