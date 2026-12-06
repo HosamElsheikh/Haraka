@@ -136,8 +136,10 @@ public sealed class DaySimulatorTests
         using var sim = new Sim(Monday.AddHours(10));
         sim.Run(Min(20));
         sim.Probe.Call = new CallInfo(true, false, sim.Clock.Now, false, "Zoom");
-        Assert.True(sim.RunUntil("standup", Min(12)));
+        sim.Run(Min(44), () => Assert.False(sim.A.Showing("standup")));   // not in the first 45 minutes of the call
         Assert.False(sim.Engine.Breaks.IsOpen);                    // no exercise window over a call
+        Assert.True(sim.RunUntil("standup", Min(2)));
+        Assert.False(sim.Engine.Breaks.IsOpen);
         sim.Run(Min(5));
         Assert.False(sim.Engine.Breaks.IsOpen);
 
