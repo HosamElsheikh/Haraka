@@ -159,9 +159,9 @@ Nordic curls cause heavy soreness, so they only appear in the end-of-day workout
 
 ## Meetings
 
-While you're in a call, Haraka never opens the exercise window. When a break is due you get
-a small **"Stand up for a minute"** card in the corner instead (like the water reminder, no sound; Done / Later). The
-real break waits until the meeting is over, plus a minute to hang up. The 1-minute balloon is skipped, the water card
+While you're in a call, Haraka never opens the exercise window: the
+real break waits until the meeting is over, plus a minute to hang up. If a break is due and you've been in the call for
+45 minutes or more, a small **"Stand up for a minute"** card shows in the corner meanwhile (like the water reminder, no sound; Done / Later). The 1-minute balloon is skipped, the water card
 loses its sound, the athan plays quietly and only its opening "الله أكبر الله أكبر", and azkar wait. Not typing during a meeting doesn't count as being away.
 "Take a break now" in the tray menu still works whenever you ask for it.
 

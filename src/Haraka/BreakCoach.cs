@@ -23,6 +23,8 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     BreakForm? _break;
     const string StandUpKey = "standup";    // "stand up for a minute": shown instead of the exercise window during a call
     const string SoonKey = "break-soon";    // "break in 1 minute": a corner card with a countdown
+    /// <summary>The stand-up card only comes once you've been in the call this long (a short call isn't worth it).</summary>
+    internal static readonly TimeSpan StandUpAfterInCall = TimeSpan.FromMinutes(45);
 
     public event Action<BreakOutcome>? Ended;
     /// <summary>You stood up (stand-up card, a walk, standing on a call).</summary>
@@ -157,8 +159,8 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     }
 
     /// <summary>
-    /// A break is due. In a Teams meeting you get a small stand-up card instead (no window, no sound), and the real break
-    /// waits until the meeting is over, plus a minute to hang up.
+    /// A break is due. In a meeting the real break waits until the meeting is over, plus a minute to hang up; once you've
+    /// been in the call 45 minutes you get a small stand-up card meanwhile (no window, no sound).
     /// </summary>
     void Due(BreakKind? kind, Moment m)
     {
@@ -190,6 +192,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     void ShowMiniStandUp(Moment m)
     {
         if (_attention.Showing(StandUpKey) || Clock.Now < _nextMini) return;
+        if (m.Now - m.MeetingStarted < StandUpAfterInCall) return;   // not until you've been in the call 45 minutes
         bool camera = m.CameraOn;
         _attention.Want(new CardRequest
         {
