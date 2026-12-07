@@ -9,13 +9,19 @@ namespace Haraka;
 /// Keeps Haraka up to date from the GitHub releases (CI publishes one for every push to main, versioned 1.0.&lt;commit
 /// count&gt;). A few times a day it asks GitHub for the latest release; if that's newer, it downloads the exe next to
 /// this one, checks its SHA-256 against the one GitHub reports, and waits for a quiet moment (no break, azkar, call,
-/// game, athan or card on screen). Then it swaps the files (a running exe can be renamed, not overwritten), starts the
-/// new copy and exits. Only the installed copy in %LOCALAPPDATA%\Haraka updates itself, never a build you're running
-/// from the source folder.
-/// Safety nets: the new copy must say it's alive within 30 seconds (it can't, if the .NET runtime it needs is missing or the
-/// file is broken), or the old one puts itself back and carries on. If the new copy crashes in its first 10 minutes, the
-/// crash handler puts the old one back (<see cref="RollBack"/>). Either way that version is never installed again. A
-/// signed copy only installs updates signed with the same certificate.
+/// game, athan or card on screen). Only the installed copy in %LOCALAPPDATA%\Haraka updates itself, never a build you're
+/// running from the source folder.
+///
+/// No file is ever renamed or overwritten under a running copy: a single-file .NET exe reads its bundled libraries from
+/// its own path as it needs them, so swapping the file under it makes it fail in strange ways. Instead:
+/// 1. The old copy starts Haraka.new.exe where it was downloaded, waits for it to say it's alive, then exits.
+/// 2. Haraka.new.exe waits for the old copy to be gone, keeps a backup (Haraka.old.exe), copies itself over Haraka.exe,
+///    starts that and exits (<see cref="Promote"/>). From then on Haraka.exe is the new version.
+/// Safety nets: if Haraka.new.exe doesn't say it's alive within 30 seconds, it's stopped and the old copy carries on. If
+/// the new version crashes in its first 10 minutes, the crash handler starts Haraka.old.exe, which copies itself back
+/// the same way. Either way that version is never installed again. Only a crash of the new version itself counts, never
+/// one of the old copy on its way out. A signed copy only installs updates signed with the same certificate.
+/// Every step is written to %APPDATA%\Haraka\haraka.log.
 /// </summary>
 public sealed class Updater
 {
@@ -34,7 +40,7 @@ public sealed class Updater
     }
 
     readonly Action<string, string> _notify;
-    readonly Action<string> _restart;   // (new exe) → start it and exit this copy (only called once it said it's alive)
+    readonly Action<string> _restart;   // (new exe) -> start it and exit this copy (only called once it said it's alive)
     DateTime _nextCheck = Clock.Now.AddMinutes(2);
     DateTime _healthyAt = Clock.Now + RollBackWindow;   // after this, an update that's running fine is kept for good
     bool _busy;
@@ -50,16 +56,23 @@ public sealed class Updater
 
     public static Version Current => typeof(Updater).Assembly.GetName().Version is { } v ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : new Version(0, 0, 0);
 
-    /// <summary>This exe, when it's the installed copy in %LOCALAPPDATA%\Haraka (the only one that updates itself).</summary>
+    const string ExeName = "Haraka.exe", NewName = "Haraka.new.exe", OldName = "Haraka.old.exe", BadName = "Haraka.bad.exe";
+
+    public static string InstallDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Haraka");
+
+    /// <summary>This exe, when it's the installed copy, %LOCALAPPDATA%\Haraka\Haraka.exe (the only one that updates itself).</summary>
     public static string? InstalledExe
     {
         get
         {
             if (Settings.DisableSaving || Environment.ProcessPath is not string exe) return null;
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Haraka");
-            return string.Equals(Path.GetDirectoryName(exe), dir, StringComparison.OrdinalIgnoreCase) ? exe : null;
+            return IsIn(exe, InstallDir, ExeName) ? exe : null;
         }
     }
+
+    static bool IsIn(string exe, string dir, string name) =>
+        string.Equals(Path.GetDirectoryName(Path.GetFullPath(exe)), Path.GetFullPath(dir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+        && string.Equals(Path.GetFileName(exe), name, StringComparison.OrdinalIgnoreCase);
 
     public string MenuText => _readyVersion is { } r ? L.F("Update {0} downloaded: installs at a quiet moment", r)
         : L.F("Check for updates (version {0})", Current);
@@ -68,32 +81,35 @@ public sealed class Updater
     internal static readonly TimeSpan RollBackWindow = TimeSpan.FromMinutes(10);
 
     static string Dir(string exe) => Path.GetDirectoryName(exe)!;
-    static string MarkerPath(string exe) => Path.Combine(Dir(exe), "update.txt");      // "<from> <to> <utc ticks>"
-    static string SkipPath(string exe) => Path.Combine(Dir(exe), "skip-version.txt");  // a version that was rolled back
+    static string MarkerPath(string dir) => Path.Combine(dir, "update.txt");      // "<from> <to> <utc ticks>"
+    static string SkipPath(string dir) => Path.Combine(dir, "skip-version.txt");  // a version that was rolled back
 
     /// <summary>At startup: removes the leftovers of the last update (the old exe stays until the new one has proven itself).</summary>
     public static void CleanUp()
     {
         if (InstalledExe is not string exe) return;
-        foreach (var name in new[] { "Haraka.new.exe", "Haraka.bad.exe" })
-            try { File.Delete(Path.Combine(Dir(exe), name)); } catch { /* still in use: next time */ }
-        if (Marker(exe) is not { } m || Clock.UtcNow - m.At > RollBackWindow) KeepNewVersion(exe);
+        var dir = Dir(exe);
+        foreach (var name in new[] { NewName, BadName, "Haraka.swap.tmp" })
+            try { File.Delete(Path.Combine(dir, name)); } catch { /* still in use: next time */ }
+        if (Marker(dir) is not { } m) KeepNewVersion(dir);
+        else if (Clock.UtcNow - m.At > RollBackWindow) { Crash.Note($"update {m.From} -> {m.To}: ran fine, kept"); KeepNewVersion(dir); }
+        else Crash.Note($"update {m.From} -> {m.To}: on trial until {m.At.Add(RollBackWindow).ToLocalTime():HH:mm:ss} (a crash before then goes back to {m.From})");
     }
 
     /// <summary>The update has run long enough: the old exe and the marker go.</summary>
-    static void KeepNewVersion(string exe)
+    static void KeepNewVersion(string dir)
     {
-        try { File.Delete(Path.Combine(Dir(exe), "Haraka.old.exe")); } catch { }
-        try { File.Delete(MarkerPath(exe)); } catch { }
+        try { File.Delete(Path.Combine(dir, OldName)); } catch { }
+        try { File.Delete(MarkerPath(dir)); } catch { }
     }
 
     internal sealed record UpdateMarker(string From, string To, DateTime At);
 
-    static UpdateMarker? Marker(string exe)
+    internal static UpdateMarker? Marker(string dir)
     {
         try
         {
-            var parts = File.ReadAllText(MarkerPath(exe)).Split(' ');
+            var parts = File.ReadAllText(MarkerPath(dir)).Split(' ');
             return parts.Length == 3 && long.TryParse(parts[2], out long t) ? new UpdateMarker(parts[0], parts[1], new DateTime(t, DateTimeKind.Utc)) : null;
         }
         catch { return null; }
@@ -102,31 +118,78 @@ public sealed class Updater
     /// <summary>A version rolled back on this PC (never installed again).</summary>
     internal static Version? Skipped(string exe)
     {
-        try { return Version.TryParse(File.ReadAllText(SkipPath(exe)).Trim(), out var v) ? v : null; }
+        try { return Version.TryParse(File.ReadAllText(SkipPath(Dir(exe))).Trim(), out var v) ? v : null; }
         catch { return null; }
     }
 
     /// <summary>
-    /// The crash handler: did this copy crash within 10 minutes of being installed by an update? Then the previous exe
-    /// comes back, this version is skipped from now on, and the old copy is started. Returns the exe to start, or null.
+    /// The crash handler: did this copy crash within 10 minutes of being installed by an update? Then the previous version
+    /// (Haraka.old.exe) is the one to start: it puts itself back (see <see cref="Promote"/>) and this version is skipped
+    /// from now on. Returns the exe to start, or null. Nothing is moved here: this copy is still running.
     /// </summary>
     public static string? RollBack()
     {
-        if (InstalledExe is not string exe || Marker(exe) is not { } m || Clock.UtcNow - m.At > RollBackWindow) return null;
-        var old = Path.Combine(Dir(exe), "Haraka.old.exe");
-        if (!File.Exists(old)) return null;
+        if (InstalledExe is not string exe) return null;
+        var target = RollBackTarget(Dir(exe), Current, Clock.UtcNow, out var why);
+        Crash.Note(target is null ? $"no rollback: {why}" : $"rolling back: {why}");
+        return target;
+    }
+
+    internal static string? RollBackTarget(string dir, Version current, DateTime utcNow, out string why)
+    {
+        if (Marker(dir) is not { } m) { why = "no update in progress"; return null; }
+        if (utcNow - m.At > RollBackWindow) { why = $"update {m.To} already ran {RollBackWindow.TotalMinutes:0} minutes"; return null; }
+        // The marker names the version being tried. A crash of any other copy (the old one on its way out) says nothing about it.
+        if (!Version.TryParse(m.To, out var to) || to != current) { why = $"this copy is {current}, not the update {m.To}"; return null; }
+        var old = Path.Combine(dir, OldName);
+        if (!File.Exists(old)) { why = $"{OldName} is missing"; return null; }
+        why = $"update {m.To} crashed within {RollBackWindow.TotalMinutes:0} minutes, going back to {m.From}";
+        return old;
+    }
+
+    /// <summary>
+    /// Run at the very start (before the single-instance check) by a copy started as Haraka.new.exe (an update) or
+    /// Haraka.old.exe (a rollback) in the install folder, once the copy before it has exited. Copies this exe over
+    /// Haraka.exe (keeping a backup of an update's predecessor) and returns Haraka.exe for the caller to start; this copy
+    /// then exits. Null: not such a copy, or it couldn't (then this copy just runs as it is).
+    /// </summary>
+    public static string? Promote(string me, string dir, Version current, string? from, string? rolledBack, DateTime utcNow)
+    {
+        bool update = IsIn(me, dir, NewName), restore = IsIn(me, dir, OldName);
+        if (!update && !restore) return null;
+        var exe = Path.Combine(dir, ExeName);
+        var tmp = Path.Combine(dir, "Haraka.swap.tmp");
         try
         {
-            var bad = Path.Combine(Dir(exe), "Haraka.bad.exe");
-            if (File.Exists(bad)) File.Delete(bad);
-            File.Move(exe, bad);      // a running exe can be renamed
-            File.Move(old, exe);
-            File.WriteAllText(SkipPath(exe), m.To);
-            File.Delete(MarkerPath(exe));
-            Crash.Note($"rolled back from {m.To} to {m.From}");
+            Crash.Note(update ? $"update {from ?? "?"} -> {current}: installing as {ExeName}" : $"rollback to {current}: putting it back as {ExeName}");
+            if (update && File.Exists(exe)) Retry(() => File.Copy(exe, Path.Combine(dir, OldName), overwrite: true));
+            File.Copy(me, tmp, overwrite: true);
+            Retry(() => File.Move(tmp, exe, overwrite: true));   // the rename is all-or-nothing: Haraka.exe is never half written
+            if (update) File.WriteAllText(MarkerPath(dir), $"{from ?? "?"} {current} {utcNow.Ticks}");
+            else
+            {
+                if (rolledBack is not null) File.WriteAllText(SkipPath(dir), rolledBack);
+                File.Delete(MarkerPath(dir));
+            }
+            Crash.Note($"{ExeName} is now {current}");
             return exe;
         }
-        catch (Exception e) { Crash.Note($"rollback failed: {e.Message}"); return null; }
+        catch (Exception e)
+        {
+            Crash.Note($"couldn't install {current} as {ExeName}: {e.GetType().Name}: {e.Message} (running from {Path.GetFileName(me)} instead)");
+            try { File.Delete(tmp); } catch { }
+            return null;
+        }
+    }
+
+    /// <summary>The copy before may still hold its exe for a moment after it exits: try again for up to 10 seconds.</summary>
+    static void Retry(Action a)
+    {
+        for (int i = 1; ; i++)
+        {
+            try { a(); return; }
+            catch (Exception e) when (i < 40 && e is IOException or UnauthorizedAccessException) { Thread.Sleep(250); }
+        }
     }
 
     /// <summary>The event a new copy sets as soon as it runs (see Program), named after the copy that started it.</summary>
@@ -138,13 +201,17 @@ public sealed class Updater
         if (Clock.Now >= _healthyAt)
         {
             _healthyAt = DateTime.MaxValue;
-            if (InstalledExe is string me) KeepNewVersion(me);   // ran 10 minutes without a crash: keep this version
+            if (InstalledExe is string me && Marker(Dir(me)) is { } m)   // ran 10 minutes without a crash: keep this version
+            {
+                Crash.Note($"update {m.From} -> {m.To}: ran {RollBackWindow.TotalMinutes:0} minutes without a crash, kept");
+                KeepNewVersion(Dir(me));
+            }
         }
-        if (_ready is not null) { if (quiet) Install(); return; }
+        if (_ready is not null) { if (quiet || _testUpdate) Install(); return; }
         if (Clock.Now >= _nextCheck && !_busy) _ = CheckAsync(manual: false);
     }
 
-    /// <summary>Tray menu → Check for updates.</summary>
+    /// <summary>Tray menu -> Check for updates.</summary>
     public async Task CheckAsync(bool manual)
     {
         if (_busy) return;
@@ -170,7 +237,7 @@ public sealed class Updater
                 return;
             }
             if (manual) _notify(L.T("Updates"), L.F("Downloading version {0}…", rel.Version));
-            var target = Path.Combine(Path.GetDirectoryName(InstalledExe)!, "Haraka.new.exe");
+            var target = Path.Combine(Path.GetDirectoryName(InstalledExe)!, NewName);
             var bytes = await Download(rel.Url);
             if (rel.Sha256 is string sha && !Convert.ToHexString(SHA256.HashData(bytes)).Equals(sha, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("the download doesn't match GitHub's checksum");
@@ -194,59 +261,74 @@ public sealed class Updater
         finally { _busy = false; }
     }
 
-    /// <summary>Swaps the exe for the downloaded one and restarts. If anything goes wrong, the current exe stays.</summary>
+    /// <summary>
+    /// Starts the downloaded copy where it is (Haraka.new.exe) and, once it says it's alive, exits so it can take over.
+    /// Nothing is moved here: this copy's exe stays exactly as it is while it runs.
+    /// </summary>
     void Install()
     {
-        var exe = InstalledExe!;
         var ready = _ready!;
-        var old = Path.Combine(Path.GetDirectoryName(exe)!, "Haraka.old.exe");
+        var version = _readyVersion!;
         _ready = null;
-        try
+        _readyVersion = null;
+        Crash.Note($"update {Current} -> {version}: starting {Path.GetFileName(ready)}");
+        var extra = _testCrash ? " --crash-test" : "";
+        if (Handoff(ready, $"--after {Environment.ProcessId} --updated --from {Current}{extra}", out var why))
         {
-            if (File.Exists(old)) File.Delete(old);
-            File.Move(exe, old);
-            try { File.Move(ready, exe); }
-            catch { File.Move(old, exe); throw; }
-        }
-        catch (Exception e)
-        {
-            Crash.Note($"update {_readyVersion} not installed: {e.Message}");
-            _readyVersion = null;
-            _nextCheck = Clock.Now + TimeSpan.FromMinutes(30);
+            Crash.Note($"update {Current} -> {version}: the new copy is running, this one exits");
+            _restart(ready);
             return;
         }
-        try { File.WriteAllText(MarkerPath(exe), $"{Current} {_readyVersion} {Clock.UtcNow.Ticks}"); } catch { }
-        Crash.Note($"updating to {_readyVersion}");
-        if (Handoff(exe)) { _restart(exe); return; }
 
-        // The new copy never said it's alive (a missing runtime, a broken file): put this one back and carry on.
-        try
-        {
-            File.Move(exe, Path.Combine(Dir(exe), "Haraka.bad.exe"), overwrite: true);
-            File.Move(old, exe);
-            File.WriteAllText(SkipPath(exe), _readyVersion!.ToString());
-            File.Delete(MarkerPath(exe));
-        }
-        catch (Exception e) { Crash.Note($"couldn't put the old version back: {e.Message}"); }
-        Crash.Note($"update {_readyVersion} didn't start: kept {Current}");
-        _notify(L.T("Update undone"), L.F("Version {0} didn't start, so Haraka stays on this one.", _readyVersion!));
-        _readyVersion = null;
+        // The new copy never said it's alive (a broken file, blocked by antivirus…): this one carries on.
+        Crash.Note($"update {version} didn't start ({why}): staying on {Current}, and {version} won't be tried again");
+        try { File.WriteAllText(SkipPath(Dir(ready)), version.ToString()); } catch { }
+        try { File.Delete(ready); } catch { }
+        _notify(L.T("Update undone"), L.F("Version {0} didn't start, so Haraka stays on this one.", version));
     }
 
     /// <summary>Starts the new copy and waits (up to 30 s) for it to say it's alive. False: it never did and was stopped.</summary>
-    static bool Handoff(string exe)
+    static bool Handoff(string exe, string args, out string why)
     {
         using var alive = new EventWaitHandle(false, EventResetMode.ManualReset, AliveEvent(Environment.ProcessId));
         Process? p = null;
         try
         {
-            p = Process.Start(exe, $"--after {Environment.ProcessId} --updated");
-            if (alive.WaitOne(TimeSpan.FromSeconds(30))) return true;
-            try { p?.Kill(); p?.WaitForExit(5000); } catch { }
-            return false;
+            p = Process.Start(exe, args);
+            if (p is null) { why = "Windows didn't start it"; return false; }
+            Crash.Note($"started {Path.GetFileName(exe)} (pid {p.Id}), waiting for it to say it's alive");
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                if (alive.WaitOne(TimeSpan.FromMilliseconds(250))) return Done(true, $"alive after {sw.Elapsed.TotalSeconds:0.0} s", out why);
+                if (p.HasExited) return Done(false, $"it exited with code {p.ExitCode} after {sw.Elapsed.TotalSeconds:0.0} s", out why);
+            }
+            try { p.Kill(); p.WaitForExit(5000); } catch { }
+            return Done(false, "no answer in 30 s, stopped it", out why);
         }
-        catch { return false; }
+        catch (Exception e) { why = $"{e.GetType().Name}: {e.Message}"; return false; }
         finally { p?.Dispose(); }
+
+        static bool Done(bool ok, string text, out string why) { why = text; if (ok) Crash.Note($"new copy {text}"); return ok; }
+    }
+
+    bool _testCrash, _testUpdate;
+
+    /// <summary>
+    /// Haraka.exe --test-update &lt;exe&gt; [crash]: treats that exe as a downloaded update and installs it right away (quiet
+    /// moment or not), so the whole update (and with "crash", the rollback) can be tried without a GitHub release.
+    /// </summary>
+    public void Stage(string exe, bool crash)
+    {
+        if (InstalledExe is not string me) { Crash.Note("--test-update: only the installed copy updates"); return; }
+        var target = Path.Combine(Dir(me), NewName);
+        File.Copy(exe, target, overwrite: true);
+        var v = FileVersionInfo.GetVersionInfo(target).FileVersion;
+        _readyVersion = Version.TryParse(v, out var parsed) ? new Version(parsed.Major, parsed.Minor, Math.Max(0, parsed.Build)) : new Version(0, 0, 0);
+        _ready = target;
+        _testCrash = crash;
+        _testUpdate = true;
+        Crash.Note($"--test-update: {_readyVersion} staged{(crash ? ", it will crash on purpose" : "")}");
     }
 
     static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(60);
@@ -291,7 +373,7 @@ public sealed class Updater
         return null;
     }
 
-    /// <summary>"v1.0.21" → 1.0.21.</summary>
+    /// <summary>"v1.0.21" -> 1.0.21.</summary>
     internal static Version? ParseTag(string? tag) =>
         tag is not null && Version.TryParse(tag.TrimStart('v', 'V'), out var v) ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : null;
 }

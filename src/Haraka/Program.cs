@@ -164,12 +164,31 @@ internal static class Program
         // "--restarted": started again after a crash (see Crash.cs); the tray app says so once it's up.
         Restarted = args.Contains("--restarted");
         Updated = args.Contains("--updated");   // started by the updater (see Updater.cs)
-        int rb = Array.IndexOf(args, "--rolledback");
-        if (rb >= 0 && rb + 1 < args.Length) RolledBack = args[rb + 1];
+        RolledBack = Arg(args, "--rolledback");
+        bool crashTest = args.Contains("--crash-test");
+        TestUpdate = Arg(args, "--test-update");
+        TestUpdateCrash = TestUpdate is not null && Arg(args, TestUpdate) == "crash";
 
-        using var mutex = new Mutex(true, @"Local\Haraka-Reminder-SingleInstance", out bool isNew);
-        if (!isNew) { Crash.Note($"not started: already running ({Environment.ProcessPath})"); return; }
-        Crash.Note($"started{(Restarted ? " after a crash" : args.Contains("--after") ? " (restart)" : "")}: {Environment.ProcessPath}");
+        // Started as Haraka.new.exe (an update) or Haraka.old.exe (a rollback): become Haraka.exe, start that and leave.
+        if (Environment.ProcessPath is string me
+            && Updater.Promote(me, Updater.InstallDir, Updater.Current, Arg(args, "--from"), RolledBack, DateTime.UtcNow) is string installed)
+        {
+            var pass = RolledBack is string bad ? $"--rolledback {bad}" : "--updated";
+            try
+            {
+                System.Diagnostics.Process.Start(installed, $"--after {Environment.ProcessId} {pass}{(crashTest ? " --crash-test" : "")}");
+                return;
+            }
+            catch (Exception e) { Crash.Note($"couldn't start {installed}: {e.Message} (carrying on from {me})"); }
+        }
+
+        // Only one copy runs. A copy started by another one (update, rollback, restart) waits for it to let go.
+        using var mutex = new Mutex(false, @"Local\Haraka-Reminder-SingleInstance");
+        bool owned;
+        try { owned = mutex.WaitOne(args.Contains("--after") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero); }
+        catch (AbandonedMutexException) { owned = true; }   // the copy before ended without letting go: it's ours now
+        if (!owned) { Crash.Note($"not started: already running ({Environment.ProcessPath})"); return; }
+        Crash.Note($"started {Updater.Current}{(Restarted ? " after a crash" : Updated ? " (updated)" : RolledBack is not null ? " (rolled back)" : args.Contains("--after") ? " (restart)" : "")}: {Environment.ProcessPath}");
 
         Crash.Install();
         ApplicationConfiguration.Initialize();
@@ -181,7 +200,18 @@ internal static class Program
             t.Tick += (_, _) => { t.Stop(); throw new InvalidOperationException("Crash test (--crash-test): not a real problem"); };
             t.Start();
         }
-        Application.Run(tray);
+        try { Application.Run(tray); }
+        finally { try { mutex.ReleaseMutex(); } catch { } }
+    }
+
+    /// <summary>Haraka.exe --test-update &lt;exe&gt; [crash]: see <see cref="Updater.Stage"/>.</summary>
+    internal static string? TestUpdate;
+    internal static bool TestUpdateCrash;
+
+    static string? Arg(string[] args, string name)
+    {
+        int i = Array.IndexOf(args, name);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
     }
 }
 

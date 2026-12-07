@@ -50,16 +50,29 @@ public static class Crash
         TaskScheduler.UnobservedTaskException += (_, e) => { Log(e.Exception, LogPath, DateTime.Now, restarting: false); e.SetObserved(); };
     }
 
+    /// <summary>
+    /// Set once Haraka is leaving on purpose (Exit, an update, a restart). An error after that is noted but is not a
+    /// crash: there is no restart (another copy may already be taking over) and no rollback of an update.
+    /// </summary>
+    public static volatile bool Exiting;
+
     static void Handle(Exception ex)
     {
         if (Interlocked.Exchange(ref _handling, 1) == 1) return;   // already on the way out
         var now = DateTime.Now;
+        if (Exiting)
+        {
+            Log(ex, LogPath, now, restarting: false);
+            Note("an error while exiting (ignored: Haraka was leaving anyway; details in crash.log)");
+            Environment.Exit(0);
+        }
         bool restart = ShouldRestart(LogPath, now);
         Log(ex, LogPath, now, restart);
-        Note(restart ? "crashed: restarting (details in crash.log)" : "crashed again: not restarting (details in crash.log)");
+        Note($"crashed ({Updater.Current}, {ex.GetType().Name}: {ex.Message}): {(restart ? "restarting" : "crashed again, not restarting")} (details in crash.log)");
         // Crashed right after an update: the previous version comes back instead (and this one is never installed again).
         if (Updater.RollBack() is string previous)
-            try { Process.Start(previous, $"--after {Environment.ProcessId} --rolledback {Updater.Current}"); } catch { }
+            try { Process.Start(previous, $"--after {Environment.ProcessId} --rolledback {Updater.Current}"); }
+            catch (Exception e) { Note($"couldn't start {previous}: {e.Message}"); }
         else if (restart && Environment.ProcessPath is string exe)
             try { Process.Start(exe, $"--after {Environment.ProcessId} --restarted"); } catch { /* nothing more we can do */ }
         Environment.Exit(1);
@@ -74,7 +87,8 @@ public static class Crash
             var version = typeof(Crash).Assembly.GetName().Version;
             File.AppendAllText(path,
                 $"{Header}{now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)} ===  Haraka {version}  ·  " +
-                $"{(restarting ? "restarted" : "not restarted")}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
+                $"{(restarting ? "restarted" : "not restarted")}{(Exiting ? "  ·  while exiting" : "")}  ·  {Environment.ProcessPath}" +
+                $"{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
             var info = new FileInfo(path);
             if (info.Length > MaxBytes)
             {

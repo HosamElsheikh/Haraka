@@ -51,6 +51,9 @@ public sealed class TrayApp : ApplicationContext
         _updater = new Updater(Notify, _ => { _exitReason = "updating to a new version"; ExitThread(); });
         Updater.CleanUp();
         if (Updater.InstalledExe is string installed) AutoStart.PointAt(installed);   // start with Windows = the copy that updates
+        if (Program.TestUpdate is string testExe)
+            try { _updater.Stage(testExe, Program.TestUpdateCrash); }
+            catch (Exception e) { Crash.Note($"--test-update failed: {e.Message}"); }
 
         // ---- the tray menus: workouts, water, prayer and azkar ----
         var menu = new MenuBuilder();
@@ -201,13 +204,15 @@ public sealed class TrayApp : ApplicationContext
 
     void Tick()
     {
+        if (Crash.Exiting) return;
         var m = _engine.Tick();
         _updater.Tick(_engine.QuietForUpdate);
-        UpdateStatus();
+        UpdateStatus();   // after an update started the new copy this copy is gone: UpdateStatus does nothing then
     }
 
     void UpdateStatus()
     {
+        if (Crash.Exiting) return;   // the tray icons are being (or have been) disposed
         History.Today(_s).WaterMl = _engine.Water.MlToday;
         History.Save();   // at most every few minutes
         var m = _engine.Peek();
@@ -366,6 +371,7 @@ public sealed class TrayApp : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        Crash.Exiting = true;
         Crash.Note(_exitReason ?? "exited");
         _tick.Stop();
         _engine.Close();

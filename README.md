@@ -20,10 +20,18 @@ day (or tray → Haraka → Check for updates), downloads it, checks its SHA-256
 break, azkar, call, game, athan or card on screen. It restarts in a second and keeps your settings, history and the
 sit timer.
 
-Two safety nets: the new copy has to say it's alive within 30 seconds (it can't if, say, the .NET runtime it needs is
-missing), or the old copy puts itself back and carries on; and if the new version crashes in its first 10 minutes, the
-crash handler restores the previous exe and starts it. Either way that version is never installed again on this PC
-(`skip-version.txt` next to the exe), and a small card says "Update undone".
+No file is renamed or overwritten under a running copy (a single-file exe reads its libraries from its own path while
+it runs). The old copy starts the download where it is (`Haraka.new.exe`) and exits once that says it's alive. The new
+copy then keeps a backup (`Haraka.old.exe`), copies itself over `Haraka.exe` and restarts from there.
+
+Two safety nets: the new copy has to say it's alive within 30 seconds, or it's stopped and the old copy carries on;
+and if the new version crashes in its first 10 minutes, the crash handler starts `Haraka.old.exe`, which puts itself
+back the same way. Only a crash of the new version counts, never an error in the old copy while it exits. Either way
+that version is never installed again on this PC (`skip-version.txt` next to the exe), and a small card says "Update
+undone". Every step is written to `%APPDATA%\Haraka\haraka.log`.
+
+To try an update without a release: `Haraka.exe --test-update <other Haraka.exe> [crash]` (run as the installed
+copy) installs that exe at once; with `crash` the new copy crashes after 5 seconds, which tests the rollback.
 
 **Code signing (optional).** Add two repository secrets, `SIGNING_CERT_PFX_BASE64` (your code-signing .pfx, base64:
 `[Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pfx"))`) and `SIGNING_CERT_PASSWORD`, and CI signs every

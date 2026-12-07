@@ -40,6 +40,83 @@ public sealed class UpdaterTests
     [Fact]
     public void Only_the_installed_copy_updates_itself() => Assert.Null(Updater.InstalledExe);   // tests run from the build folder
 
+    static string TempDir()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "haraka-updater-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    static readonly DateTime Now = new(2026, 12, 7, 10, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void Only_a_crash_of_the_new_version_rolls_it_back()
+    {
+        var dir = TempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Haraka.old.exe"), "old");
+            File.WriteAllText(Path.Combine(dir, "update.txt"), $"1.0.28 1.0.29 {Now.Ticks}");
+            // The old copy crashing on its way out (what used to undo every update): not the update's fault.
+            Assert.Null(Updater.RollBackTarget(dir, new Version(1, 0, 28), Now.AddSeconds(1), out var why));
+            Assert.Contains("not the update", why);
+            // The new version crashing in its first 10 minutes: back to the old one.
+            Assert.Equal(Path.Combine(dir, "Haraka.old.exe"), Updater.RollBackTarget(dir, new Version(1, 0, 29), Now.AddMinutes(3), out _));
+            // After 10 minutes it's a normal crash (restart, no rollback).
+            Assert.Null(Updater.RollBackTarget(dir, new Version(1, 0, 29), Now.AddMinutes(11), out _));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void An_update_copies_itself_over_the_exe_and_keeps_the_old_one()
+    {
+        var dir = TempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Haraka.exe"), "v28");
+            File.WriteAllText(Path.Combine(dir, "Haraka.new.exe"), "v29");
+            var exe = Updater.Promote(Path.Combine(dir, "Haraka.new.exe"), dir, new Version(1, 0, 29), "1.0.28", null, Now);
+            Assert.Equal(Path.Combine(dir, "Haraka.exe"), exe);
+            Assert.Equal("v29", File.ReadAllText(Path.Combine(dir, "Haraka.exe")));
+            Assert.Equal("v28", File.ReadAllText(Path.Combine(dir, "Haraka.old.exe")));
+            Assert.Equal("v29", File.ReadAllText(Path.Combine(dir, "Haraka.new.exe")));   // left alone: it's still running
+            Assert.Equal(new Updater.UpdateMarker("1.0.28", "1.0.29", Now), Updater.Marker(dir));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_rollback_puts_the_old_one_back_and_skips_the_bad_version()
+    {
+        var dir = TempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Haraka.exe"), "v29");
+            File.WriteAllText(Path.Combine(dir, "Haraka.old.exe"), "v28");
+            File.WriteAllText(Path.Combine(dir, "update.txt"), $"1.0.28 1.0.29 {Now.Ticks}");
+            var exe = Updater.Promote(Path.Combine(dir, "Haraka.old.exe"), dir, new Version(1, 0, 28), null, "1.0.29", Now);
+            Assert.Equal(Path.Combine(dir, "Haraka.exe"), exe);
+            Assert.Equal("v28", File.ReadAllText(Path.Combine(dir, "Haraka.exe")));
+            Assert.Null(Updater.Marker(dir));
+            Assert.Equal(new Version(1, 0, 29), Updater.Skipped(exe!));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_installed_exe_itself_is_never_promoted()
+    {
+        var dir = TempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "Haraka.exe"), "v29");
+            Assert.Null(Updater.Promote(Path.Combine(dir, "Haraka.exe"), dir, new Version(1, 0, 29), null, null, Now));
+            Assert.Null(Updater.Promote(Path.Combine(Path.GetTempPath(), "Haraka.new.exe"), dir, new Version(1, 0, 29), null, null, Now));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     static BreakCoach Breaks(Settings s) => new(s, new Attention { Headless = true }, new CalendarFeed(() => ""), _ => false);
 
     [Fact]
