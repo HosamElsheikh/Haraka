@@ -52,6 +52,19 @@ public sealed class InfoToast : Form, IExpiring
     public static readonly Palette Gold = new(Color.FromArgb(17, 58, 50), Color.FromArgb(7, 31, 28), Color.FromArgb(233, 192, 96), Color.FromArgb(252, 246, 228), Color.FromArgb(184, 210, 200));
     public static readonly Palette Dawn = new(Color.FromArgb(48, 41, 92), Color.FromArgb(22, 20, 52), Color.FromArgb(255, 196, 120), Color.FromArgb(255, 247, 235), Color.FromArgb(196, 192, 228));
     public static readonly Palette Mint = new(Color.FromArgb(36, 44, 62), Color.FromArgb(24, 27, 38), Color.FromArgb(79, 209, 165), Color.FromArgb(240, 242, 247), Color.FromArgb(160, 170, 192));
+    /// <summary>The water reminder's colours (sea to deep blue, aqua).</summary>
+    public static readonly Palette Water = new(Color.FromArgb(14, 78, 122), Color.FromArgb(9, 37, 64), Color.FromArgb(94, 204, 245), Color.FromArgb(225, 245, 255), Color.FromArgb(160, 200, 228));
+
+    /// <summary>
+    /// The tray icons' status layout, in place of title and body: a small label, one big headline (with a smaller word
+    /// after it, "750 of 1,750 ml"), a detail line, an optional extra line, and an optional strip along the bottom with a
+    /// small icon (the weather, today's numbers). The card is as tall as its content.
+    /// </summary>
+    public sealed record Lines(string Label, string Big, string Detail, string BigSuffix = "", string Extra = "",
+        bool BigAccent = false, bool ExtraAccent = false, string Strip = "", StripIcon? Icon = null);
+
+    /// <summary>Draws the small icon at the start of a status strip. (graphics, area, colour, seconds since shown)</summary>
+    public delegate void StripIcon(Graphics g, RectangleF area, Color color, float t);
 
     /// <summary>Draws the illustration. (graphics, area, seconds since the card appeared, accent colour)</summary>
     public delegate void ArtDrawer(Graphics g, RectangleF area, float t, Color accent);
@@ -66,9 +79,10 @@ public sealed class InfoToast : Form, IExpiring
         label == L.T("Skip") || label == L.T("Not today") || label == L.T("Working late");
     readonly RectangleF[] _buttons;
     readonly ArtDrawer? _art;
+    readonly Lines? _lines;
     readonly Stopwatch _clock = Stopwatch.StartNew();
     readonly System.Windows.Forms.Timer _frame = new() { Interval = 33 };
-    readonly Font _fTitle, _fBody, _fSmall, _fButton;
+    readonly Font _fTitle, _fBody, _fSmall, _fButton, _fBig;
     readonly float _k;
     readonly int _h;   // card height in design pixels (158 = standard)
     int _hover = -1;
@@ -81,6 +95,10 @@ public sealed class InfoToast : Form, IExpiring
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public (string Label, string Value, bool Strong)[]? Table { get; init; }
 
+    /// <summary>What a status card shows, and its buttons (for tests).</summary>
+    internal Lines? StatusLines => _lines;
+    internal string[] Buttons => _labels;
+
     /// <summary>Index of the button that was clicked; -1 if the card faded away on its own.</summary>
     public int Answer { get; private set; } = -1;
 
@@ -89,9 +107,23 @@ public sealed class InfoToast : Form, IExpiring
     /// to (<see cref="Expire"/>), unanswered.
     /// </summary>
     public InfoToast(Palette palette, string title, string body, string note, string[] buttons, ArtDrawer? art, int height = 158)
+        : this(palette, title, body, note, buttons, art, height, null) { }
+
+    /// <summary>A status card (left-click on a tray icon): see <see cref="Lines"/>. Its height follows its content.</summary>
+    public InfoToast(Palette palette, Lines lines, string[] buttons, ArtDrawer? art)
+        : this(palette, "", "", "", buttons, art, 0, lines) { }
+
+    InfoToast(Palette palette, string title, string body, string note, string[] buttons, ArtDrawer? art, int height, Lines? lines)
     {
-        _p = palette; _title = title; _body = body; _note = note; _labels = buttons; _art = art;
+        _p = palette; _title = title; _body = body; _note = note; _labels = buttons; _art = art; _lines = lines;
         _k = DeviceDpi / 96f;
+        _fTitle = new Font("Segoe UI Semibold", 17 * _k, GraphicsUnit.Pixel);
+        _fBody = new Font("Segoe UI", 13 * _k, GraphicsUnit.Pixel);
+        _fSmall = new Font("Segoe UI", 11.5f * _k, GraphicsUnit.Pixel);
+        _fButton = new Font("Segoe UI Semibold", 12.5f * _k, GraphicsUnit.Pixel);
+        _fBig = new Font("Segoe UI Semibold", 32 * _k, GraphicsUnit.Pixel);
+        // A status card: the content, then the buttons' row (40 px from the bottom), never shorter than a standard card.
+        if (lines is not null) height = Math.Max(158, (int)MathF.Ceiling(DrawLines(null, lines, S(132), S(392) - S(146), 0) / _k) + 52);
 
         Text = "Haraka";
         Icon = AppIcon.Shared;
@@ -104,11 +136,6 @@ public sealed class InfoToast : Form, IExpiring
         _h = height;
         ClientSize = new Size(S(392), S(height));
         Opacity = 0;
-
-        _fTitle = new Font("Segoe UI Semibold", 17 * _k, GraphicsUnit.Pixel);
-        _fBody = new Font("Segoe UI", 13 * _k, GraphicsUnit.Pixel);
-        _fSmall = new Font("Segoe UI", 11.5f * _k, GraphicsUnit.Pixel);
-        _fButton = new Font("Segoe UI Semibold", 12.5f * _k, GraphicsUnit.Pixel);
 
         // The first label is the recommended answer: it goes at the end of the row (right in English, left in Arabic).
         _buttons = new RectangleF[buttons.Length];
@@ -189,7 +216,19 @@ public sealed class InfoToast : Form, IExpiring
             ("meetings-ahead", new(Mint, L.T("Meetings ahead: move now"), L.F("You're busy from {0} to {1}. Take your break now, while you have the gap?", At(14, 0), At(16, 30)), "", new[] { L.T("Break now"), L.T("Skip") }, StandUpArt)),
             ("wrap-up", new(Dawn, L.F("Workday done  ·  {0}", L.Day(DayOfWeek.Thursday)), L.F("{0} breaks", 11) + " · " + L.F("{0} active min", 24) + " · " + L.F("water {0} of {1} L", 1.7, 1.9) + " · " + L.T("workout done") + "\n" + L.F("This week: {0}, {1}, {2}.", L.F("{0} active min", 118), L.F("{0} breaks", 52), L.F("{0} workouts", 4)) + "\n" + L.F("{0}° out: a good time for a 20-minute walk outside.", 24), "", new[] { L.T("Done for today"), L.T("Working late") }, SunsetArt, height: 214)),
             ("still-working", new(Dawn, L.T("Still working?"), L.F("You're {0} past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.", L.F("{0} min", 45)), "", new[] { L.T("Wrapping up"), L.T("15 more min") }, SunsetArt)),
-            ("prayer-status", new(Gold, L.F("{0} in {1}", L.T("Dhuhr"), L.F("{0} h {1} min", 1, 13)) + (L.Rtl ? "" : "  ·  الظهر"), L.F("At {0}", At(11, 46)) + "\n" + L.F("Iftar at {0} (in {1})", At(16, 55), L.F("{0} h {1} min", 6, 22)), "Cairo", new[] { L.T("OK") }, Crescent)),
+            // Left-click on the tray icons.
+            ("status-prayer", new(Gold, new Lines(L.T("Dhuhr") + (L.Rtl ? "" : "  ·  الظهر"), At(11, 46), L.F("in {0} · {1}", L.F("{0} h", 1), "Cairo"),
+                Extra: L.F("Iftar {0} · in {1}", At(16, 55), L.F("{0} h {1} min", 6, 9)), ExtraAccent: true), new[] { L.T("OK"), L.T("Today's times") }, Crescent)),
+            ("status-prayer-soon", new(Gold, new Lines(L.T("Asr") + (L.Rtl ? "" : "  ·  العصر"), L.F("{0} min", 12), L.F("at {0} · {1}", At(14, 36), "Cairo"),
+                Extra: L.T("A good moment to wrap up what you're doing."), BigAccent: true), new[] { L.T("OK"), L.T("Today's times") }, Crescent)),
+            ("status-water", new(Water, new Lines(L.T("Water today"), 750.ToString("N0"), L.F("Next glass {0} · in {1}", At(14, 15), L.F("{0} min", 25)),
+                BigSuffix: L.F("of {0} ml", 1750.ToString("N0")), Strip: L.F("{0}° · feels {1}° · {2}% humidity", 29, 31, 22)), new[] { L.T("Drank a glass"), L.T("OK") }, Glass(3 / 7f))),
+            ("status-water-fasting", new(Water, new Lines(L.T("Fasting · water after iftar"), At(16, 55), L.F("in {0}", L.F("{0} h {1} min", 6, 9)) + " · " + L.T("then a glass about every hour until suhoor"),
+                BigSuffix: L.T("iftar"), Strip: L.F("{0}° · feels {1}° · {2}% humidity", 29, 31, 22)), new[] { L.T("OK") }, Glass(0))),
+            ("status-workouts", new(Mint, new Lines(L.F("Next break · {0}", L.T("light")), At(14, 40), L.F("in {0}", L.F("{0} min", 23)),
+                Strip: string.Join("   ", L.F("{0} breaks", 3), L.F("{0} active min", 14), L.F("water {0} L", 0.8))), new[] { L.T("Break now"), L.T("OK") }, Logo(AppIcon.Kind.Workouts))),
+            ("status-workouts-call", new(Mint, new Lines(L.F("In a call · {0}", "Microsoft Teams"), L.F("{0} min", 32), L.T("in the call · your break waits until it ends"),
+                Extra: L.F("Stand-up card in {0}", L.F("{0} min", 13)), ExtraAccent: true), new[] { L.T("OK") }, Logo(AppIcon.Kind.Workouts))),
             ("prayer-times", new(Gold, L.T("Today's prayer times"), "", "Cairo", new[] { L.T("OK") }, Crescent, height: 184)
             {
                 Table = new[] { (L.T("Fajr"), At(5, 2), false), (L.T("Sunrise"), At(6, 31), false), (L.T("Dhuhr"), At(11, 46), true),
@@ -221,6 +260,75 @@ public sealed class InfoToast : Form, IExpiring
         }
     }
 
+    /// <summary>
+    /// Lays out (and, given a Graphics, draws) a status card's lines from the top; returns where they end. Measuring
+    /// with no Graphics is how the card works out its height.
+    /// </summary>
+    float DrawLines(Graphics? g, Lines l, float tx, int textW, float t)
+    {
+        const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
+        int H(string text, Font f) => TextRenderer.MeasureText(text, f, new Size(textW, int.MaxValue), Wrap).Height;
+        void Text(string text, Font f, Color c, float y, int h)
+        {
+            if (g is not null) TextRenderer.DrawText(g, text, f, new Rectangle((int)tx, (int)y, textW, h), c, Wrap | L.Direction);
+        }
+
+        float y = S(13);
+        Text(l.Label, _fBody, _p.Body, y, S(18));
+        y += S(19);
+
+        // The headline, with its smaller word after it (before it in Arabic, which reads right to left).
+        int bigH = S(40);
+        if (g is not null)
+        {
+            int bigW = TextRenderer.MeasureText(l.Big, _fBig, Size.Empty, TextFormatFlags.NoPadding).Width;
+            var big = new Rectangle(L.Rtl ? (int)tx + textW - bigW : (int)tx, (int)y, bigW + S(2), bigH);
+            TextRenderer.DrawText(g, l.Big, _fBig, big, l.BigAccent ? _p.Accent : _p.Title,
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | (L.Rtl ? TextFormatFlags.RightToLeft : TextFormatFlags.Left));
+            if (l.BigSuffix.Length > 0)
+            {
+                int sw = TextRenderer.MeasureText(l.BigSuffix, _fBody, Size.Empty, TextFormatFlags.NoPadding).Width + S(2);
+                int sx = L.Rtl ? big.Left - S(7) - sw : big.Right + S(5);
+                TextRenderer.DrawText(g, l.BigSuffix, _fBody, new Rectangle(sx, (int)y + S(17), sw, S(18)), _p.Body,
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | (L.Rtl ? TextFormatFlags.RightToLeft : TextFormatFlags.Left));
+            }
+        }
+        y += bigH;
+
+        if (l.Detail.Length > 0) { int h = H(l.Detail, _fBody); Text(l.Detail, _fBody, _p.Body, y, h); y += h; }
+        if (l.Extra.Length > 0) { y += S(4); int h = H(l.Extra, _fBody); Text(l.Extra, _fBody, l.ExtraAccent ? _p.Accent : _p.Body, y, h); y += h; }
+        if (l.Strip.Length > 0)
+        {
+            y += S(8);
+            if (g is not null) using (var pen = new Pen(Color.FromArgb(55, _p.Body))) g.DrawLine(pen, tx, y, tx + textW, y);
+            y += S(8);
+            int icon = l.Icon is null ? 0 : S(26);
+            if (g is not null)
+            {
+                if (l.Icon is not null) l.Icon(g, new RectangleF(L.Rtl ? tx + textW - S(20) : tx, y - S(1), S(20), S(20)), _p.Title, t);
+                TextRenderer.DrawText(g, l.Strip, _fSmall, new Rectangle((int)tx + (L.Rtl ? 0 : icon), (int)y + S(1), textW - icon, S(18)),
+                    Color.FromArgb(225, _p.Title), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | L.Direction);
+            }
+            y += S(20);
+        }
+        return y;
+    }
+
+    /// <summary>A glass filled to this level (0..1): the card on the water icon.</summary>
+    public static ArtDrawer Glass(float fill) => (g, a, t, accent) =>
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float w = a.Width * 0.6f, h = a.Height * 0.84f, x = a.X + (a.Width - w) / 2, y = a.Y + (a.Height - h) / 2, inset = w * 0.12f;
+        float level = y + h - (h - 6) * Math.Clamp(fill, 0, 1);
+        float In(float yy) => inset * (yy - y) / h;   // how far the side has come in at this height
+        if (fill > 0)
+            using (var water = new SolidBrush(Color.FromArgb(215, accent)))
+                g.FillPolygon(water, new[] { new PointF(x + In(level) + 2, level), new PointF(x + w - In(level) - 2, level),
+                    new PointF(x + w - inset - 2, y + h - 2), new PointF(x + inset + 2, y + h - 2) });
+        using var pen = new Pen(Color.FromArgb(235, 240, 250, 255), 3) { LineJoin = LineJoin.Round };
+        g.DrawPolygon(pen, new[] { new PointF(x, y), new PointF(x + w, y), new PointF(x + w - inset, y + h), new PointF(x + inset, y + h) });
+    };
+
     void Render(Graphics g, float t)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -233,10 +341,11 @@ public sealed class InfoToast : Form, IExpiring
 
         float tx = S(132);
         int textW = w - (int)tx - S(14);
-        TextRenderer.DrawText(g, _title, _fTitle, new Rectangle((int)tx, S(14), textW, S(26)), _p.Title,
+        if (_lines is not null) DrawLines(g, _lines, tx, textW, t);
+        else TextRenderer.DrawText(g, _title, _fTitle, new Rectangle((int)tx, S(14), textW, S(26)), _p.Title,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
         if (Table is { } cells) DrawTable(g, cells, tx, textW);
-        else TextRenderer.DrawText(g, _body, _fBody, new Rectangle((int)tx, S(44), textW, S(_note.Length > 0 ? _h - 108 : _h - 90)), _p.Body,
+        else if (_lines is null) TextRenderer.DrawText(g, _body, _fBody, new Rectangle((int)tx, S(44), textW, S(_note.Length > 0 ? _h - 108 : _h - 90)), _p.Body,
             TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
         if (_note.Length > 0)
             TextRenderer.DrawText(g, _note, _fSmall, new Rectangle((int)tx, S(_h - 64), textW, S(18)), Color.FromArgb(170, _p.Body),
@@ -494,7 +603,7 @@ public sealed class InfoToast : Form, IExpiring
         if (disposing)
         {
             _frame.Dispose();
-            _fTitle.Dispose(); _fBody.Dispose(); _fSmall.Dispose(); _fButton.Dispose();
+            _fTitle.Dispose(); _fBody.Dispose(); _fSmall.Dispose(); _fButton.Dispose(); _fBig.Dispose();
         }
         base.Dispose(disposing);
     }

@@ -331,6 +331,68 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
 
     public string? Status(Moment m) => _s.Breaks.Enabled ? L.F("{0} breaks today", BreaksToday) : null;
 
+    /// <summary>
+    /// Left-click on the workouts icon: when the next break comes and what kind it is (in a call: how long you've been
+    /// in it and when the stand-up card comes), with a strip of today's numbers. "Break now" starts one.
+    /// </summary>
+    public CardRequest StatusCard(Moment m, int waterMl, Action openWeek)
+    {
+        var now = Clock.Now;
+        var day = History.Today(_s);
+        string stats = string.Join("   ", L.F("{0} breaks", BreaksToday), L.F("{0} active min", day.ExerciseSeconds / 60),
+            L.F("water {0} L", Math.Round(waterMl / 1000.0, 1)));
+        InfoToast.Lines lines;
+        var buttons = new[] { L.T("OK") };
+        bool working = _break == null && _s.Breaks.Enabled && m.Workday && !m.DayClosed && !m.Meeting && !m.Presenting && now >= _holdUntil && !_away;
+        if (m.Meeting && _break == null)
+        {
+            var inCall = now - m.MeetingStarted;
+            var left = StandUpAfterInCall - inCall;
+            lines = new InfoToast.Lines(m.CallApp.Length > 0 ? L.F("In a call · {0}", m.CallApp) : L.T("In a call"), MenuHelpers.Span(inCall),
+                L.T("in the call · your break waits until it ends"),
+                Extra: left > TimeSpan.Zero ? L.F("Stand-up card in {0}", MenuHelpers.Span(left)) : "", ExtraAccent: true);
+        }
+        else if (working)
+        {
+            var kind = KindForNow();
+            var at = now + (_remaining > TimeSpan.Zero ? _remaining : TimeSpan.Zero);
+            string finisher = kind == BreakKind.Strength && _s.State.FinisherDate != now.ToString("yyyy-MM-dd")
+                ? L.F("End-of-day workout from {0}", MenuHelpers.Clock(_s.Workday.EndMinutes - 30)) : "";
+            lines = new InfoToast.Lines(L.F("Next break · {0}", KindName(kind)), at.ToString("t"), L.F("in {0}", MenuHelpers.Span(at - now)),
+                Extra: finisher, Strip: stats);
+            buttons = new[] { L.T("Break now"), L.T("OK") };
+        }
+        else
+        {
+            lines = new InfoToast.Lines(Line(m), BreaksToday.ToString(), day.Workout ? L.T("workout done") : "",
+                BigSuffix: L.T("breaks today"), Strip: stats);
+            if (m.DayClosed) buttons = new[] { L.T("My week"), L.T("OK") };
+        }
+        var shown = buttons;
+        return new CardRequest
+        {
+            Key = "status",
+            Priority = Priority.Nudge,
+            Lifetime = TimeSpan.FromSeconds(12),
+            Create = () => new InfoToast(InfoToast.Mint, lines, shown, InfoToast.Logo(AppIcon.Kind.Workouts)),
+            Shown = card => card.FormClosed += (_, _) =>
+            {
+                if (((InfoToast)card).Answer != 0 || shown.Length < 2) return;
+                if (shown[0] == L.T("My week")) openWeek();
+                else if (!_attention.ExclusiveOpen) Start(null);
+            },
+        };
+    }
+
+    /// <summary>"light", "strength", "wake-up"… for "Next break · light".</summary>
+    static string KindName(BreakKind k) => k switch
+    {
+        BreakKind.Strength => L.T("strength"),
+        BreakKind.WakeUp => L.T("wake-up"),
+        BreakKind.Finisher => L.T("end-of-day workout"),
+        _ => L.T("light"),
+    };
+
     /// <summary>The exercise window is open (tests, the day simulator).</summary>
     internal BreakForm? Window => _break;
 

@@ -20,7 +20,6 @@ public sealed class WaterToast : Form, IExpiring
     static readonly Color Mist = Color.FromArgb(160, 200, 228);
 
     readonly string _title, _body, _progress, _weather;
-    readonly string _drankLabel, _laterLabel;   // "Drank it" / "Remind me later"; the tray-icon card uses its own (empty: no button)
     readonly WeatherNow? _sky;   // draws a small weather icon before the weather lines
     readonly float _fromFill, _toFill;   // glass level before / after this glass (0..1)
     readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -34,12 +33,9 @@ public sealed class WaterToast : Form, IExpiring
 
     public WaterAnswer Answer { get; private set; } = WaterAnswer.Ignored;
 
-    public WaterToast(string title, string body, string progress, string weather, float fromFill, float toFill, WeatherNow? sky = null,
-        string? drankLabel = null, string? laterLabel = null)
+    public WaterToast(string title, string body, string progress, string weather, float fromFill, float toFill, WeatherNow? sky = null)
     {
         _title = title; _body = body; _progress = progress; _weather = weather; _sky = sky;
-        _drankLabel = drankLabel ?? L.T("Drank it");
-        _laterLabel = laterLabel ?? L.T("Remind me later");
         _fromFill = Math.Clamp(fromFill, 0, 1); _toFill = Math.Clamp(toFill, 0, 1);
         _k = DeviceDpi / 96f;
 
@@ -63,7 +59,7 @@ public sealed class WaterToast : Form, IExpiring
 
         float bx = S(132), by = S(142), bh = S(30);
         // "Drank it" at the end of the row (right in English, left in Arabic), "Remind me later" before it.
-        _drankBtn = _drankLabel.Length == 0 ? RectangleF.Empty : new RectangleF(L.Rtl ? bx : bx + S(128), by, S(118), bh);
+        _drankBtn = new RectangleF(L.Rtl ? bx : bx + S(128), by, S(118), bh);
         _laterBtn = new RectangleF(L.Rtl ? bx + S(126) : bx, by, S(120), bh);
 
         MouseMove += (_, e) =>
@@ -136,13 +132,6 @@ public sealed class WaterToast : Form, IExpiring
                 g.DrawImage(frame, (i % 3) * w, (i / 3) * h);
             }
         sheet.Save(Path.Combine(dir, "WaterToast.png"));
-
-        // Left-click on the water icon: the same card, with when the next reminder comes.
-        using var status = new WaterToast(L.T("Water today"), L.F("Next reminder at {0} (in {1}).", DateTime.Today.AddHours(14).AddMinutes(15).ToString("t"), L.F("{0} min", 25)),
-            L.F("{0} of {1} ml today", 750, 1750), WaterCoach.CardWeather(sample), 3 / 7f, 4 / 7f, sky: sample, drankLabel: L.T("Drank a glass"), laterLabel: L.T("OK"));
-        using var shot = new Bitmap(w, h);
-        using (var sg = Graphics.FromImage(shot)) status.Render(sg, 2.5f);
-        shot.Save(Path.Combine(dir, "WaterStatus.png"));
     }
 
     void Render(Graphics g, float t)
@@ -191,15 +180,15 @@ public sealed class WaterToast : Form, IExpiring
         }
 
         // ---- buttons ----
-        if (_drankLabel.Length > 0) DrawButton(g, _drankBtn, _drankAt >= 0 ? L.T("Cheers!") : _drankLabel, filled: true, _hoverDrank);
-        DrawButton(g, _laterBtn, _laterLabel, filled: false, _hoverLater);
+        DrawButton(g, _drankBtn, _drankAt >= 0 ? L.T("Cheers!") : L.T("Drank it"), filled: true, _hoverDrank);
+        DrawButton(g, _laterBtn, L.T("Remind me later"), filled: false, _hoverLater);
 
         using var border = new Pen(Color.FromArgb(70, Aqua));
         g.DrawRectangle(border, 0, 0, w - 1, h - 1);
     }
 
     /// <summary>A tiny line icon for the sky: sun or moon, cloud, rain drops, snow dots, a lightning bolt, fog lines.</summary>
-    static void DrawSky(Graphics g, RectangleF r, WeatherNow w, Color c, float t)
+    internal static void DrawSky(Graphics g, RectangleF r, WeatherNow w, Color c, float t)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float u = r.Width / 16f;

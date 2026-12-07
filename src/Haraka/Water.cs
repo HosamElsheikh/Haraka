@@ -271,28 +271,45 @@ public sealed class WaterCoach : IFeature
     public CardRequest StatusCard(Moment m)
     {
         var now = Clock.Now;
-        int target = TargetMl, had = MlToday;
-        string body;
-        if (m.Fasting) body = L.T("You're fasting: water reminders come back after iftar.");
-        else if (!_s.Water.Enabled) body = L.T("Water reminders are off.");
-        else if (had >= target) body = L.T("You've reached today's goal. Nice work!");
-        else if (_next is DateTime n && n > now && InWindow(n.Hour * 60 + n.Minute))
-            body = L.F("Next reminder at {0} (in {1}).", n.ToString("t"), MenuHelpers.Until(n));
-        else body = L.F("{0} ml to go today.", target - had);
-        string weather = Weather is null ? L.F("Weather: {0}", LocationNote) : CardWeather(Weather);
+        int target = TargetMl, had = MlToday, ml = Hydration.GlassMl;
+        InfoToast.Lines lines;
+        if (m.Fasting)
+        {
+            var iftar = m.Prayers?.Maghrib;
+            lines = new InfoToast.Lines(L.T("Fasting · water after iftar"), iftar?.ToString("t") ?? L.T("After iftar"),
+                (iftar is DateTime i ? L.F("in {0}", MenuHelpers.Until(i)) + " · " : "") + L.T("then a glass about every hour until suhoor"),
+                BigSuffix: iftar is null ? "" : L.T("iftar"));
+        }
+        else
+        {
+            bool reached = had >= target;
+            string detail = reached ? L.T("No more reminders today. Nice work.")
+                : !_s.Water.Enabled ? L.T("Water reminders are off.")
+                : _next is DateTime n && n > now && InWindow(n.Hour * 60 + n.Minute) ? L.F("Next glass {0} · in {1}", n.ToString("t"), MenuHelpers.Until(n))
+                : L.F("{0} ml to go today.", target - had);
+            bool hot = !reached && Weather is not null && Hydration.Band(Hydration.HottestToday(Weather)) >= Hydration.HeatBand.Caution;
+            lines = new InfoToast.Lines(reached ? L.T("Water today · goal reached") : L.T("Water today"), had.ToString("N0"), detail,
+                BigSuffix: L.F("of {0} ml", target.ToString("N0")), Extra: hot ? L.T("Hot day: today's goal is higher") : "", ExtraAccent: true);
+        }
         var sky = Weather;
-        int ml = Hydration.GlassMl;
+        lines = sky is null
+            ? lines with { Strip = L.F("Weather: {0}", LocationNote) }
+            : lines with
+            {
+                Strip = L.F("{0}° · feels {1}° · {2}% humidity", Math.Round(sky.TempC), Math.Round(sky.FeelsLikeC), Math.Round(sky.HumidityPct)),
+                Icon = sky.Sky == Sky.Unknown ? null : (g, r, c, t) => WaterToast.DrawSky(g, r, sky, c, t),
+            };
+        float fill = m.Fasting ? 0 : Math.Min(1f, had / (float)target);
+        var buttons = m.Fasting ? new[] { L.T("OK") } : new[] { L.T("Drank a glass"), L.T("OK") };
         return new CardRequest
         {
             Key = "status",
             Priority = Priority.Nudge,
             Lifetime = TimeSpan.FromSeconds(12),
-            Create = () => new WaterToast(L.T("Water today"), body, L.F("{0} of {1} ml today", had, target), weather,
-                Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target), sky,
-                drankLabel: m.Fasting ? "" : L.T("Drank a glass"), laterLabel: L.T("OK")),
+            Create = () => new InfoToast(InfoToast.Water, lines, buttons, InfoToast.Glass(fill)),
             Shown = card => card.FormClosed += (_, _) =>
             {
-                if (((WaterToast)card).Answer != WaterAnswer.Drank) return;
+                if (m.Fasting || ((InfoToast)card).Answer != 0) return;
                 Log(ml);
                 // You just drank: the next regular reminder waits an hour, as after "Drank it" on a reminder.
                 if (_next is DateTime due && due < Clock.Now.AddMinutes(60)) _next = Clock.Now.AddMinutes(60);

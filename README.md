@@ -85,10 +85,13 @@ export never includes your location, calendar link, athan file, levels or histor
 - Lives in the tray as **three icons**, each with its own menu: **workouts** (the logo: breaks, levels, equipment,
   after games, daily routine, workday hours), **water** (a drop: today's water, goal, reminder hours, city) and
   **prayer and azkar** (a crescent: prayer times, athan, azkar). Pause, Exit and the **Haraka** submenu (sound,
-  share settings, language, start with Windows) are in all three. Left-click an icon for its status: the water drop
-  shows the reminder's card (glass, today's progress, the weather, feels-like and humidity, when the next reminder
-  comes, and "Drank a glass"); the crescent shows how long until the next prayer (tomorrow's Fajr after Isha) and,
-  while fasting, the iftar countdown; its right-click menu has **Show today's prayer times** for all of them in one card. The prayer icon's tooltip has the countdown too. Windows may put
+  share settings, language, start with Windows) are in all three. Left-click an icon for a small status card, each led by one big line:
+  the **logo** shows when the next break comes and what kind it is ("light", "strength"), with "Break now" and today's
+  breaks, active minutes and water (in a call: how long you've been in it and when the stand-up card comes); the
+  **drop** shows today's water ("750 of 1,750 ml") with the glass, when the next glass is due, "Drank a glass" and the
+  weather (feels-like, humidity); the **crescent** shows the next prayer's time, with the countdown under it (the
+  countdown takes over in the last 15 minutes), the iftar countdown while fasting, and "Today's times" for the whole
+  day (also in its right-click menu). The prayer icon's tooltip has the countdown too. Windows may put
   new icons in the hidden-icons area (^): drag them next to the clock to keep them in view.
 - Buttons use three colours everywhere: **mint** for the way forward (Next, Done, Save), at the end of the row
   (right in English, left in Arabic); **periwinkle** for "not now" (Snooze, Back, Later); **red** for leaving

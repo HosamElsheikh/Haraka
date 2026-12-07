@@ -154,12 +154,56 @@ public sealed class DaySimulatorTests
     }
 
     [Fact]
-    public void The_water_icon_shows_the_reminder_card_with_the_weather()
+    public void The_water_icon_card_leads_with_todays_progress_and_offers_a_glass()
     {
         using var sim = new Sim(Monday.AddHours(10), s => s.Breaks.Enabled = false);
         var card = sim.Engine.Water.StatusCard(sim.Engine.Peek());
         Assert.Equal("status", card.Key);
-        using var toast = Assert.IsType<WaterToast>(card.Create());
+        using var toast = Assert.IsType<InfoToast>(card.Create());
+        Assert.Equal("0", toast.StatusLines!.Big);
+        Assert.Equal("Drank a glass", toast.Buttons[0]);
+    }
+
+    [Fact]
+    public void The_prayer_icon_card_leads_with_the_time_then_the_countdown_when_close()
+    {
+        using var sim = new Sim(Monday.AddHours(9), s => s.Breaks.Enabled = false, located: true);
+        sim.Run(TimeSpan.FromSeconds(2));
+        var dhuhr = sim.Prayers.Dhuhr;
+        using (var far = (InfoToast)sim.Engine.Prayer.StatusCard(sim.Engine.Peek())!.Create())
+        {
+            Assert.Equal(dhuhr.ToString("t"), far.StatusLines!.Big);
+            Assert.False(far.StatusLines.BigAccent);
+        }
+        sim.Jump(dhuhr.AddMinutes(-10));
+        using var near = (InfoToast)sim.Engine.Prayer.StatusCard(sim.Engine.Peek())!.Create();
+        Assert.Equal("10 min", near.StatusLines!.Big);
+        Assert.True(near.StatusLines.BigAccent);
+    }
+
+    [Fact]
+    public void The_workouts_icon_card_shows_the_next_break_or_the_call()
+    {
+        using var sim = new Sim(Monday.AddHours(10));
+        sim.Run(Min(1));
+        using (var working = (InfoToast)sim.Engine.Breaks.StatusCard(sim.Engine.Peek(), 0, () => { }).Create())
+        {
+            Assert.StartsWith("Next break", working.StatusLines!.Label);
+            Assert.Equal("Break now", working.Buttons[0]);
+        }
+        sim.Probe.Call = new CallInfo(true, false, sim.Clock.Now, false, "Zoom");
+        sim.Run(Min(5));
+        using var call = (InfoToast)sim.Engine.Breaks.StatusCard(sim.Engine.Peek(), 0, () => { }).Create();
+        Assert.Equal("In a call · Zoom", call.StatusLines!.Label);
+        Assert.Equal("Stand-up card in 40 min", call.StatusLines.Extra);
+    }
+
+    [Fact]
+    public void Durations_never_say_zero_minutes()
+    {
+        Assert.Equal("1 h", MenuHelpers.Span(TimeSpan.FromHours(1)));
+        Assert.Equal("1 h 5 min", MenuHelpers.Span(TimeSpan.FromMinutes(65)));
+        Assert.Equal("25 min", MenuHelpers.Span(TimeSpan.FromMinutes(24.5)));
     }
 
     // ---- calls, games, presenting ----

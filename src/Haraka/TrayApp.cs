@@ -79,7 +79,8 @@ public sealed class TrayApp : ApplicationContext
         _engine.Faith.AddMenu(prayerMenu);
         AddShared(prayerMenu);
 
-        Hook(_tray, menu.Build().ToList(), null, AppIcon.Kind.Workouts, () => _status.Text);
+        Hook(_tray, menu.Build().ToList(), null, AppIcon.Kind.Workouts, () => _status.Text,
+            () => _engine.Breaks.StatusCard(_engine.Peek(), _engine.Water.MlToday, OpenWeek));
         Hook(_waterTray, waterMenu.BuildFlat("water", out var waterOpening), waterOpening, AppIcon.Kind.Water, () => WaterLine,
             () => _engine.Water.StatusCard(_engine.Peek()));
         Hook(_prayerTray, prayerMenu.BuildFlat("prayer", out var prayerOpening), prayerOpening, AppIcon.Kind.Prayer, () => PrayerLine,

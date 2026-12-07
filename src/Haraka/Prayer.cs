@@ -502,13 +502,35 @@ public sealed class PrayerCoach : IFeature
     {
         if (NextAny() is not var (p, at)) return null;
         var now = Clock.Now;
-        string title = L.F("{0} in {1}", Shown(p, at), MenuHelpers.Until(at));
-        if (!L.Rtl) title += "  ·  " + ArabicName(p, at);
-        string body = at.Date > now.Date ? L.F("Tomorrow at {0}", at.ToString("t")) : L.F("At {0}", at.ToString("t"));
+        bool soon = at - now <= SoonWindow;
+        string place = _s.Location.Place.Split(',')[0];
+        string label = Shown(p, at) + (L.Rtl ? "" : "  ·  " + ArabicName(p, at)) + (at.Date > now.Date ? "  ·  " + L.T("tomorrow") : "");
+        string extra = "";
+        bool extraGold = false;
         if (m.Fasting && TodayTimes() is PrayerDay day && day.Maghrib > now && p != Prayer.Maghrib)
-            body += "\n" + L.F("Iftar at {0} (in {1})", day.Maghrib.ToString("t"), MenuHelpers.Until(day.Maghrib));
-        return Card(title, body, height: 158);
+        {
+            extra = L.F("Iftar {0} · in {1}", day.Maghrib.ToString("t"), MenuHelpers.Until(day.Maghrib));
+            extraGold = true;
+        }
+        else if (soon) extra = L.T("A good moment to wrap up what you're doing.");
+        var lines = soon
+            ? new InfoToast.Lines(label, MenuHelpers.Until(at), L.F("at {0} · {1}", at.ToString("t"), place), Extra: extra, BigAccent: true, ExtraAccent: extraGold)
+            : new InfoToast.Lines(label, at.ToString("t"), L.F("in {0} · {1}", MenuHelpers.Until(at), place), Extra: extra, ExtraAccent: extraGold);
+        return new CardRequest
+        {
+            Key = "status",
+            Priority = Priority.Nudge,
+            Lifetime = TimeSpan.FromSeconds(12),
+            Create = () => new InfoToast(InfoToast.Gold, lines, new[] { L.T("OK"), L.T("Today's times") }, InfoToast.Crescent),
+            Shown = card => card.FormClosed += (_, _) =>
+            {
+                if (((InfoToast)card).Answer == 1 && TimesCard() is CardRequest times) _attention.Show(times);
+            },
+        };
     }
+
+    /// <summary>Within this of the prayer, the card leads with the countdown instead of the time.</summary>
+    internal static readonly TimeSpan SoonWindow = TimeSpan.FromMinutes(15);
 
     /// <summary>Right-click → "Show today's prayer times": the day's six times in an aligned table, the next one highlighted.</summary>
     public CardRequest? TimesCard()

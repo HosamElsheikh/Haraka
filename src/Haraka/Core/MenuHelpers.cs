@@ -33,12 +33,15 @@ public static class MenuHelpers
 
     public static ToolStripMenuItem Info(string text = "") => new(text) { Enabled = false };
 
-    /// <summary>"2 h 13 min" / "25 min" until a time.</summary>
-    public static string Until(DateTime t)
+    /// <summary>"2 h 13 min" / "1 h" / "25 min" until a time.</summary>
+    public static string Until(DateTime t) => Span(t - Haraka.Clock.Now);
+
+    /// <summary>"2 h 13 min", "1 h" (never "1 h 0 min") or "25 min" (at least 1 min).</summary>
+    public static string Span(TimeSpan d)
     {
-        var d = t - Haraka.Clock.Now;
         if (d < TimeSpan.Zero) d = TimeSpan.Zero;
-        return d.TotalHours >= 1 ? L.F("{0} h {1} min", (int)d.TotalHours, d.Minutes) : L.F("{0} min", Math.Max(1, (int)Math.Ceiling(d.TotalMinutes)));
+        if (d.TotalHours < 1) return L.F("{0} min", Math.Max(1, (int)Math.Ceiling(d.TotalMinutes)));
+        return d.Minutes == 0 ? L.F("{0} h", (int)d.TotalHours) : L.F("{0} h {1} min", (int)d.TotalHours, d.Minutes);
     }
 
     /// <summary>"8:30 AM" for 510 minutes after midnight.</summary>
