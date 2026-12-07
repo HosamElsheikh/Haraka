@@ -138,6 +138,7 @@ public sealed class DaySimulatorTests
         var dhuhr = sim.Prayers.Dhuhr;
         Assert.Equal($"Dhuhr {dhuhr:t} (in {MenuHelpers.Until(dhuhr)})", sim.Engine.Prayer.Status(sim.Engine.Peek()));
         Assert.NotNull(sim.Engine.Prayer.StatusCard(sim.Engine.Peek()));
+        Assert.NotNull(sim.Engine.Prayer.TimesCard());
     }
 
     [Fact]

@@ -74,6 +74,13 @@ public sealed class InfoToast : Form, IExpiring
     int _hover = -1;
     double _closingAt = -1;
 
+    /// <summary>
+    /// Instead of the body text: label / value pairs in two aligned columns, row by row (today's prayer times).
+    /// Strong pairs are drawn in the accent colour.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public (string Label, string Value, bool Strong)[]? Table { get; init; }
+
     /// <summary>Index of the button that was clicked; -1 if the card faded away on its own.</summary>
     public int Answer { get; private set; } = -1;
 
@@ -182,7 +189,12 @@ public sealed class InfoToast : Form, IExpiring
             ("meetings-ahead", new(Mint, L.T("Meetings ahead: move now"), L.F("You're busy from {0} to {1}. Take your break now, while you have the gap?", At(14, 0), At(16, 30)), "", new[] { L.T("Break now"), L.T("Skip") }, StandUpArt)),
             ("wrap-up", new(Dawn, L.F("Workday done  ·  {0}", L.Day(DayOfWeek.Thursday)), L.F("{0} breaks", 11) + " · " + L.F("{0} active min", 24) + " · " + L.F("water {0} of {1} L", 1.7, 1.9) + " · " + L.T("workout done") + "\n" + L.F("This week: {0}, {1}, {2}.", L.F("{0} active min", 118), L.F("{0} breaks", 52), L.F("{0} workouts", 4)) + "\n" + L.F("{0}° out: a good time for a 20-minute walk outside.", 24), "", new[] { L.T("Done for today"), L.T("Working late") }, SunsetArt, height: 214)),
             ("still-working", new(Dawn, L.T("Still working?"), L.F("You're {0} past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.", L.F("{0} min", 45)), "", new[] { L.T("Wrapping up"), L.T("15 more min") }, SunsetArt)),
-            ("prayer-status", new(Gold, L.F("{0} in {1}", L.T("Dhuhr"), L.F("{0} h {1} min", 1, 5)) + (L.Rtl ? "" : "  ·  الظهر"), L.F("At {0}.", At(11, 42)) + " " + L.F("Iftar at {0} (in {1}).", At(17, 2), L.F("{0} h {1} min", 6, 25)) + " " + L.F("Then {0} at {1}.", L.T("Asr"), At(14, 51)), "Cairo", new[] { L.T("OK") }, Crescent)),
+            ("prayer-status", new(Gold, L.F("{0} in {1}", L.T("Dhuhr"), L.F("{0} h {1} min", 1, 13)) + (L.Rtl ? "" : "  ·  الظهر"), L.F("At {0}", At(11, 46)) + "\n" + L.F("Iftar at {0} (in {1})", At(16, 55), L.F("{0} h {1} min", 6, 22)), "Cairo", new[] { L.T("OK") }, Crescent)),
+            ("prayer-times", new(Gold, L.T("Today's prayer times"), "", "Cairo", new[] { L.T("OK") }, Crescent, height: 184)
+            {
+                Table = new[] { (L.T("Fajr"), At(5, 2), false), (L.T("Sunrise"), At(6, 31), false), (L.T("Dhuhr"), At(11, 46), true),
+                    (L.T("Asr"), At(14, 36), false), (L.T("Maghrib"), At(16, 55), false), (L.T("Isha"), At(18, 18), false) },
+            }),
             ("iftar", new(Gold, L.Rtl ? "بعد الإفطار" : "After iftar  ·  الإفطار", L.T("Rehydrate gradually: a glass or two now, then a glass every hour or so until suhoor, rather than a lot at once."), "", new[] { L.T("OK") }, Crescent)),
         };
         foreach (var (file, card) in cards)
@@ -191,6 +203,21 @@ public sealed class InfoToast : Form, IExpiring
             using var bmp = new Bitmap(c.ClientSize.Width, c.ClientSize.Height);
             using (var g = Graphics.FromImage(bmp)) c.Render(g, 1.2f);
             bmp.Save(Path.Combine(dir, $"toast-{file}.png"));
+        }
+    }
+
+    /// <summary>Two columns; in each, the label at the start and the value lined up at the end.</summary>
+    void DrawTable(Graphics g, (string Label, string Value, bool Strong)[] cells, float tx, int textW)
+    {
+        int gap = S(22), colW = (textW - gap) / 2, rowH = S(20);
+        for (int i = 0; i < cells.Length; i++)
+        {
+            int col = L.Rtl ? 1 - i % 2 : i % 2;
+            var r = new Rectangle((int)tx + col * (colW + gap), S(46) + i / 2 * rowH, colW, rowH);
+            var c = cells[i].Strong ? _p.Accent : _p.Body;
+            TextRenderer.DrawText(g, cells[i].Label, _fBody, r, c, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | L.Direction);
+            TextRenderer.DrawText(g, cells[i].Value, _fBody, r, c,
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | (L.Rtl ? TextFormatFlags.RightToLeft | TextFormatFlags.Left : TextFormatFlags.Right));
         }
     }
 
@@ -208,7 +235,8 @@ public sealed class InfoToast : Form, IExpiring
         int textW = w - (int)tx - S(14);
         TextRenderer.DrawText(g, _title, _fTitle, new Rectangle((int)tx, S(14), textW, S(26)), _p.Title,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
-        TextRenderer.DrawText(g, _body, _fBody, new Rectangle((int)tx, S(44), textW, S(_note.Length > 0 ? _h - 108 : _h - 90)), _p.Body,
+        if (Table is { } cells) DrawTable(g, cells, tx, textW);
+        else TextRenderer.DrawText(g, _body, _fBody, new Rectangle((int)tx, S(44), textW, S(_note.Length > 0 ? _h - 108 : _h - 90)), _p.Body,
             TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | L.Direction);
         if (_note.Length > 0)
             TextRenderer.DrawText(g, _note, _fSmall, new Rectangle((int)tx, S(_h - 64), textW, S(18)), Color.FromArgb(170, _p.Body),

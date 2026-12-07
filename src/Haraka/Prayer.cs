@@ -494,8 +494,9 @@ public sealed class PrayerCoach : IFeature
     }
 
     /// <summary>
-    /// Left-click on the prayer icon: "Asr in 1 h 5 min", its time and the prayer after it, the iftar countdown while
-    /// fasting, and the place the times are for. Null before a location is known (the plain status card shows then).
+    /// Left-click on the prayer icon: just the next prayer ("Dhuhr in 1 h 13 min", at 11:46 AM) and, while fasting, the
+    /// iftar countdown on its own line. All of today's times are in the right-click menu (<see cref="TimesCard"/>).
+    /// Null before a location is known (the plain status card shows then).
     /// </summary>
     public CardRequest? StatusCard(Moment m)
     {
@@ -503,30 +504,44 @@ public sealed class PrayerCoach : IFeature
         var now = Clock.Now;
         string title = L.F("{0} in {1}", Shown(p, at), MenuHelpers.Until(at));
         if (!L.Rtl) title += "  ·  " + ArabicName(p, at);
-        var lines = new List<string> { at.Date > now.Date ? L.F("Tomorrow at {0}.", at.ToString("t")) : L.F("At {0}.", at.ToString("t")) };
-        if (TodayTimes() is PrayerDay day)
-        {
-            if (m.Fasting && day.Maghrib > now && p != Prayer.Maghrib)
-                lines.Add(L.F("Iftar at {0} (in {1}).", day.Maghrib.ToString("t"), MenuHelpers.Until(day.Maghrib)));
-            bool iftarSaid = m.Fasting && day.Maghrib > now && p != Prayer.Maghrib;
-            if (at.Date == now.Date && p != Prayer.Isha && !(iftarSaid && p + 1 == Prayer.Maghrib))   // iftar already gave Maghrib's time
-            { var after = p + 1; lines.Add(L.F("Then {0} at {1}.", Shown(after, at), day[after].ToString("t"))); }
-        }
-        string note = _s.Location.Place.Split(',')[0];
-        return new CardRequest
-        {
-            Key = "status",
-            Priority = Priority.Nudge,
-            Lifetime = TimeSpan.FromSeconds(10),
-            Create = () => new InfoToast(InfoToast.Gold, title, string.Join(" ", lines), note, new[] { L.T("OK") }, InfoToast.Crescent),
-        };
+        string body = at.Date > now.Date ? L.F("Tomorrow at {0}", at.ToString("t")) : L.F("At {0}", at.ToString("t"));
+        if (m.Fasting && TodayTimes() is PrayerDay day && day.Maghrib > now && p != Prayer.Maghrib)
+            body += "\n" + L.F("Iftar at {0} (in {1})", day.Maghrib.ToString("t"), MenuHelpers.Until(day.Maghrib));
+        return Card(title, body, height: 158);
     }
+
+    /// <summary>Right-click → "Show today's prayer times": the day's six times in an aligned table, the next one highlighted.</summary>
+    public CardRequest? TimesCard()
+    {
+        if (TodayTimes() is not PrayerDay d) return null;
+        var next = Next()?.Prayer;
+        (string, string, bool) Cell(Prayer p) => (Shown(p, d[p]), d[p].ToString("t"), p == next);
+        var cells = new[] { Cell(Prayer.Fajr), (L.T("Sunrise"), d.Sunrise.ToString("t"), false), Cell(Prayer.Dhuhr),
+            Cell(Prayer.Asr), Cell(Prayer.Maghrib), Cell(Prayer.Isha) };
+        return Card(L.T("Today's prayer times"), "", height: 184, cells);
+    }
+
+    CardRequest Card(string title, string body, int height, (string, string, bool)[]? table = null) => new()
+    {
+        Key = "status",
+        Priority = Priority.Nudge,
+        Lifetime = TimeSpan.FromSeconds(12),
+        Create = () => new InfoToast(InfoToast.Gold, title, body, _s.Location.Place.Split(',')[0], new[] { L.T("OK") }, InfoToast.Crescent, height)
+        {
+            Table = table,
+        },
+    };
 
     /// <summary>The prayer half of tray → "Prayer times and azkar" (the azkar coach adds the rest).</summary>
     public void AddMenu(MenuBuilder menu)
     {
         var root = menu.Submenu("prayer", L.T("Prayer times and azkar"), MenuBuilder.Prayer);
         var next = MenuHelpers.Info();
+        var showTimes = new ToolStripMenuItem(L.T("Show today's prayer times"), null, (_, _) =>
+        {
+            if (TimesCard() is CardRequest card) _attention.Show(card);
+            else _attention.Notice(L.T("Prayer times and azkar"), L.T("Waiting for your location…"));
+        });
         var place = MenuHelpers.Info();
         var times = Enum.GetValues<Prayer>().Select(_ => MenuHelpers.Info()).ToArray();
         var sunrise = MenuHelpers.Info();
@@ -611,7 +626,7 @@ public sealed class PrayerCoach : IFeature
 
         root.DropDownItems.AddRange(new ToolStripItem[]
         {
-            next, place, new ToolStripSeparator(),
+            next, showTimes, place, new ToolStripSeparator(),
             times[0], sunrise, times[1], times[2], times[3], times[4], new ToolStripSeparator(),
             stop, athanOn, which, method, file, chime, test, inMeeting, headsUp, new ToolStripSeparator(),
         });
