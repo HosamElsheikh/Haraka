@@ -265,6 +265,42 @@ public sealed class WaterCoach : IFeature
     }
 
     /// <summary>
+    /// Left-click on the water icon: the reminder's card (glass, today's progress, weather and its icon), with when the
+    /// next reminder comes, "Drank a glass" to log one, and OK. While fasting there's nothing to log, so just OK.
+    /// </summary>
+    public CardRequest StatusCard(Moment m)
+    {
+        var now = Clock.Now;
+        int target = TargetMl, had = MlToday;
+        string body;
+        if (m.Fasting) body = L.T("You're fasting: water reminders come back after iftar.");
+        else if (!_s.Water.Enabled) body = L.T("Water reminders are off.");
+        else if (had >= target) body = L.T("You've reached today's goal. Nice work!");
+        else if (_next is DateTime n && n > now && InWindow(n.Hour * 60 + n.Minute))
+            body = L.F("Next reminder at {0} (in {1}).", n.ToString("t"), MenuHelpers.Until(n));
+        else body = L.F("{0} ml to go today.", target - had);
+        string weather = Weather is null ? L.F("Weather: {0}", LocationNote) : CardWeather(Weather);
+        var sky = Weather;
+        int ml = Hydration.GlassMl;
+        return new CardRequest
+        {
+            Key = "status",
+            Priority = Priority.Nudge,
+            Lifetime = TimeSpan.FromSeconds(12),
+            Create = () => new WaterToast(L.T("Water today"), body, L.F("{0} of {1} ml today", had, target), weather,
+                Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target), sky,
+                drankLabel: m.Fasting ? "" : L.T("Drank a glass"), laterLabel: L.T("OK")),
+            Shown = card => card.FormClosed += (_, _) =>
+            {
+                if (((WaterToast)card).Answer != WaterAnswer.Drank) return;
+                Log(ml);
+                // You just drank: the next regular reminder waits an hour, as after "Drank it" on a reminder.
+                if (_next is DateTime due && due < Clock.Now.AddMinutes(60)) _next = Clock.Now.AddMinutes(60);
+            },
+        };
+    }
+
+    /// <summary>
     /// The water card's two weather lines: "Partly cloudy, 29° · Cairo" and "Feels like 31° · 22% humidity". The first
     /// line is just the place when the conditions are unknown.
     /// </summary>

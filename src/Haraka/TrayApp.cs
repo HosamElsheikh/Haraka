@@ -80,8 +80,10 @@ public sealed class TrayApp : ApplicationContext
         AddShared(prayerMenu);
 
         Hook(_tray, menu.Build().ToList(), null, AppIcon.Kind.Workouts, () => _status.Text);
-        Hook(_waterTray, waterMenu.BuildFlat("water", out var waterOpening), waterOpening, AppIcon.Kind.Water, () => WaterLine);
-        Hook(_prayerTray, prayerMenu.BuildFlat("prayer", out var prayerOpening), prayerOpening, AppIcon.Kind.Prayer, () => PrayerLine);
+        Hook(_waterTray, waterMenu.BuildFlat("water", out var waterOpening), waterOpening, AppIcon.Kind.Water, () => WaterLine,
+            () => _engine.Water.StatusCard(_engine.Peek()));
+        Hook(_prayerTray, prayerMenu.BuildFlat("prayer", out var prayerOpening), prayerOpening, AppIcon.Kind.Prayer, () => PrayerLine,
+            () => _engine.Prayer.StatusCard(_engine.Peek()));
 
         UpdateStatus();
         _tick.Tick += (_, _) => Tick();
@@ -175,8 +177,11 @@ public sealed class TrayApp : ApplicationContext
         foreach (var u in _updateItems) u.Text = _updater.MenuText;
     }
 
-    /// <summary>Gives a tray icon its menu; left-click shows its status in a small card that goes away by itself.</summary>
-    void Hook(NotifyIcon icon, List<ToolStripItem> items, Action? opening, AppIcon.Kind kind, Func<string?> status)
+    /// <summary>
+    /// Gives a tray icon its menu; left-click shows its status in a small card that goes away by itself (the icon's own
+    /// card when it has one: the water glass with the weather, the next prayer with its countdown).
+    /// </summary>
+    void Hook(NotifyIcon icon, List<ToolStripItem> items, Action? opening, AppIcon.Kind kind, Func<string?> status, Func<CardRequest?>? card = null)
     {
         var strip = new ContextMenuStrip { RightToLeft = L.Rtl ? RightToLeft.Yes : RightToLeft.No };
         strip.Items.AddRange(items.ToArray());
@@ -186,6 +191,7 @@ public sealed class TrayApp : ApplicationContext
         {
             if (e.Button != MouseButtons.Left) return;
             UpdateStatus();
+            if (card?.Invoke() is CardRequest own) { Attention.Show(own); return; }
             string text = status() ?? "";
             Attention.Show(new CardRequest
             {

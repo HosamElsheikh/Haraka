@@ -471,13 +471,55 @@ public sealed class PrayerCoach : IFeature
         });
     }
 
-    /// <summary>"iftar in 2 h 13 min" while fasting, and the next prayer ("Dhuhr 11:42 AM").</summary>
+    /// <summary>"iftar in 2 h 13 min" while fasting, and the next prayer with the time left ("Dhuhr 11:42 AM (in 1 h 5 min)").</summary>
     public string? Status(Moment m)
     {
         var parts = new List<string>();
-        if (m.Fasting && TodayTimes() is PrayerDay pd) parts.Add(L.F("iftar in {0}", MenuHelpers.Until(pd.Maghrib)));
-        if (_s.Prayers.Athan && Next() is var (np, at)) parts.Add($"{Shown(np, at)} {at:t}");
+        bool iftar = m.Fasting && TodayTimes() is PrayerDay pd && pd.Maghrib > Clock.Now;
+        if (iftar) parts.Add(L.F("iftar in {0}", MenuHelpers.Until(TodayTimes()!.Maghrib)));
+        if (_s.Prayers.Athan && Next() is var (np, at))
+            // While fasting the iftar countdown already says how long until Maghrib.
+            parts.Add(iftar && np == Prayer.Maghrib ? $"{Shown(np, at)} {at:t}" : L.F("{0} {1} (in {2})", Shown(np, at), at.ToString("t"), MenuHelpers.Until(at)));
         return parts.Count > 0 ? string.Join("  ·  ", parts) : null;
+    }
+
+    /// <summary>The next prayer from now: today's, or tomorrow's Fajr after Isha. Null before a location is known.</summary>
+    internal (Prayer Prayer, DateTime At)? NextAny()
+    {
+        if (Next() is { } today) return today;
+        if (_s.Location.Place.Length == 0) return null;
+        var tomorrow = Clock.Now.Date.AddDays(1);
+        var day = PrayerTimes.Compute(tomorrow, _s.Location.Lat, _s.Location.Lon, TimeZoneInfo.Local.GetUtcOffset(tomorrow), Method);
+        return (Prayer.Fajr, day.Fajr);
+    }
+
+    /// <summary>
+    /// Left-click on the prayer icon: "Asr in 1 h 5 min", its time and the prayer after it, the iftar countdown while
+    /// fasting, and the place the times are for. Null before a location is known (the plain status card shows then).
+    /// </summary>
+    public CardRequest? StatusCard(Moment m)
+    {
+        if (NextAny() is not var (p, at)) return null;
+        var now = Clock.Now;
+        string title = L.F("{0} in {1}", Shown(p, at), MenuHelpers.Until(at));
+        if (!L.Rtl) title += "  ·  " + ArabicName(p, at);
+        var lines = new List<string> { at.Date > now.Date ? L.F("Tomorrow at {0}.", at.ToString("t")) : L.F("At {0}.", at.ToString("t")) };
+        if (TodayTimes() is PrayerDay day)
+        {
+            if (m.Fasting && day.Maghrib > now && p != Prayer.Maghrib)
+                lines.Add(L.F("Iftar at {0} (in {1}).", day.Maghrib.ToString("t"), MenuHelpers.Until(day.Maghrib)));
+            bool iftarSaid = m.Fasting && day.Maghrib > now && p != Prayer.Maghrib;
+            if (at.Date == now.Date && p != Prayer.Isha && !(iftarSaid && p + 1 == Prayer.Maghrib))   // iftar already gave Maghrib's time
+            { var after = p + 1; lines.Add(L.F("Then {0} at {1}.", Shown(after, at), day[after].ToString("t"))); }
+        }
+        string note = _s.Location.Place.Split(',')[0];
+        return new CardRequest
+        {
+            Key = "status",
+            Priority = Priority.Nudge,
+            Lifetime = TimeSpan.FromSeconds(10),
+            Create = () => new InfoToast(InfoToast.Gold, title, string.Join(" ", lines), note, new[] { L.T("OK") }, InfoToast.Crescent),
+        };
     }
 
     /// <summary>The prayer half of tray → "Prayer times and azkar" (the azkar coach adds the rest).</summary>

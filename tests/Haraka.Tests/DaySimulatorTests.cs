@@ -128,6 +128,39 @@ public sealed class DaySimulatorTests
         Assert.Equal(0, sim.A.NoticesWaiting);
     }
 
+    // ---- left-click on the tray icons ----
+
+    [Fact]
+    public void The_prayer_status_says_how_long_until_the_next_prayer()
+    {
+        using var sim = new Sim(Monday.AddHours(9), s => s.Breaks.Enabled = false, located: true);
+        sim.Run(TimeSpan.FromSeconds(2));
+        var dhuhr = sim.Prayers.Dhuhr;
+        Assert.Equal($"Dhuhr {dhuhr:t} (in {MenuHelpers.Until(dhuhr)})", sim.Engine.Prayer.Status(sim.Engine.Peek()));
+        Assert.NotNull(sim.Engine.Prayer.StatusCard(sim.Engine.Peek()));
+    }
+
+    [Fact]
+    public void After_isha_the_next_prayer_is_tomorrows_fajr()
+    {
+        using var sim = new Sim(Monday.AddHours(23).AddMinutes(30), s => s.Breaks.Enabled = false, located: true);
+        sim.Run(TimeSpan.FromSeconds(2));
+        Assert.Null(sim.Engine.Prayer.Next());
+        var next = sim.Engine.Prayer.NextAny();
+        Assert.NotNull(next);
+        Assert.Equal(Prayer.Fajr, next.Value.Prayer);
+        Assert.Equal(Monday.AddDays(1).Date, next.Value.At.Date);
+    }
+
+    [Fact]
+    public void The_water_icon_shows_the_reminder_card_with_the_weather()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => s.Breaks.Enabled = false);
+        var card = sim.Engine.Water.StatusCard(sim.Engine.Peek());
+        Assert.Equal("status", card.Key);
+        using var toast = Assert.IsType<WaterToast>(card.Create());
+    }
+
     // ---- calls, games, presenting ----
 
     [Fact]

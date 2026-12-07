@@ -85,7 +85,10 @@ export never includes your location, calendar link, athan file, levels or histor
 - Lives in the tray as **three icons**, each with its own menu: **workouts** (the logo: breaks, levels, equipment,
   after games, daily routine, workday hours), **water** (a drop: today's water, goal, reminder hours, city) and
   **prayer and azkar** (a crescent: prayer times, athan, azkar). Pause, Exit and the **Haraka** submenu (sound,
-  share settings, language, start with Windows) are in all three. Left-click an icon for its status. Windows may put
+  share settings, language, start with Windows) are in all three. Left-click an icon for its status: the water drop
+  shows the reminder's card (glass, today's progress, the weather, feels-like and humidity, when the next reminder
+  comes, and "Drank a glass"); the crescent shows how long until the next prayer (tomorrow's Fajr after Isha), the one
+  after it and, while fasting, the iftar countdown. The prayer icon's tooltip has the countdown too. Windows may put
   new icons in the hidden-icons area (^): drag them next to the clock to keep them in view.
 - Buttons use three colours everywhere: **mint** for the way forward (Next, Done, Save), at the end of the row
   (right in English, left in Arabic); **periwinkle** for "not now" (Snooze, Back, Later); **red** for leaving
