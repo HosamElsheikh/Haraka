@@ -191,7 +191,7 @@ public sealed class DayCoach : IFeature
         // ----- In a call: only the "stand while you listen" suggestion -----
         if (m.Meeting)
         {
-            if (_s.Routine.StandOnCalls && !m.CameraOn && m.MeetingStarted != _audioCallFor && now - m.MeetingStarted >= TimeSpan.FromMinutes(3)
+            if (_s.Routine.StandOnCalls && !m.CameraOn && m.MeetingStarted != _audioCallFor && now - m.MeetingStarted >= BreakCoach.StandUpAfterInCall
                 && _attention.May(Priority.Ambient, m, meetingCard: true))
             {
                 var call = m.MeetingStarted;

@@ -23,7 +23,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     BreakForm? _break;
     const string StandUpKey = "standup";    // "stand up for a minute": shown instead of the exercise window during a call
     const string SoonKey = "break-soon";    // "break in 1 minute": a corner card with a countdown
-    /// <summary>The stand-up card only comes once you've been in the call this long (a short call isn't worth it).</summary>
+    /// <summary>The stand-up cards in a call (this one and the audio-only one) only come once you've been in it this long.</summary>
     internal static readonly TimeSpan StandUpAfterInCall = TimeSpan.FromMinutes(45);
 
     public event Action<BreakOutcome>? Ended;

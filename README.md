@@ -188,7 +188,7 @@ mode (PowerPoint slide show, a full-screen video call), and the sharing bars of 
 ("You're sharing your screen", "is sharing your screen"…). Cards that fell due come right after. Switch it off in
 Settings → Calls and games. `Haraka.exe --share-check out.txt` shows what it sees.
 
-**Audio-only calls:** three minutes into a call with your camera off, a card suggests standing or pacing while you
+**Audio-only calls:** 45 minutes into a call with your camera off, a card suggests standing or pacing while you
 listen ("Standing" restarts the sit timer). It comes once per call, and the "Stand up for a minute" card says the same
 when the camera is off.
 

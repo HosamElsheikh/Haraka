@@ -165,6 +165,19 @@ public sealed class DaySimulatorTests
     // ---- calls, games, presenting ----
 
     [Fact]
+    public void The_audio_only_call_card_waits_until_45_minutes_into_the_call()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s =>
+        {
+            s.Breaks.Enabled = false; s.Water.Enabled = false;
+            s.Routine.Enabled = true; s.Routine.StandOnCalls = true; s.Routine.EyeRest = false; s.Routine.DeskCheck = false;
+        });
+        sim.Probe.Call = new CallInfo(true, false, sim.Clock.Now, false, "Zoom");   // camera off
+        sim.Run(Min(44), () => Assert.Equal(0, sim.A.CardCount));
+        Assert.True(sim.RunUntil("day", Min(2)));
+    }
+
+    [Fact]
     public void A_break_due_in_a_call_is_a_stand_up_card_then_the_break_comes_after_the_call()
     {
         using var sim = new Sim(Monday.AddHours(10));
