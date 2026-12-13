@@ -171,6 +171,10 @@ See or change your levels any time in the tray menu → **My levels**.
 
 Nordic curls cause heavy soreness, so they only appear in the end-of-day workout, at most every third day.
 
+Every set says what to aim for under its title. A hold runs exactly as long as it says ("hold 20 s" is a 20-second
+set; two-sided holds that long on each side). Moves done for reps show a count ("8 slow reps"), off the ladders too
+(squat sky reaches, dead bugs, calf raises…). Long instructions shrink to fit the window instead of being cut off.
+
 ## Meetings
 
 While you're in a call, Haraka never opens the exercise window: the

@@ -147,6 +147,26 @@ public static class Exercises
         "Banded Nordic curl negatives", "Banded Nordic curls", "Nordic curl negatives", "Nordic curls",
     };
 
+    /// <summary>Rep counts for moves that are done for reps but sit on no ladder (ladder moves get theirs from the
+    /// ladder). Sized to fit the set at a slow pace. Every name must exist (tests).</summary>
+    internal static readonly Dictionary<string, string> Aims = new()
+    {
+        ["Squat sky reaches"] = "8 slow reps",
+        ["Reverse lunges"] = "6 per leg, alternating",
+        ["Calf raises"] = "15 slow reps",
+        ["Standing cross crunches"] = "10 per side, alternating",
+        ["Dead bugs"] = "5 slow reps per side",
+        ["Glute bridge"] = "8 slow reps",
+        ["Cat-cow"] = "6 slow rounds",
+        ["Standing back extension"] = "8 slow reps",
+        ["Bird dog"] = "5 slow reps per side",
+        ["Standing side bend"] = "5 slow reps per side",
+        ["Good mornings"] = "8 slow reps",
+        ["W-to-Y raises"] = "8 slow reps",
+        ["Arm circles"] = "10 each way",
+        ["Shoulder band warm-up"] = "5 of each move",
+    };
+
     // ---------- the list ----------
 
     public static readonly Exercise[] All =

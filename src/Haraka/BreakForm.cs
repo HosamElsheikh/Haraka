@@ -155,11 +155,14 @@ public sealed class BreakForm : Form
             if (ex.TwoSided)
             {
                 // Side 1, a short pause to change sides (counted down on screen), then side 2.
+                // The animation always swaps sides halfway through its own length, so side 2 draws from there even when
+                // the set is shorter (a 15 s side plank hold on a 60 s animation).
                 int half = p.Duration / 2;
+                float swap = ex.Seconds / 2f;
                 _steps.Add(new Step(title, text, half, ex.Draw, Plan: p, Side: 1));
                 _steps.Add(new Step(L.T("Switch sides"), L.F("Other side next: {0}. Get into position; it starts when the timer ends.", name),
-                                    SwitchSeconds, ex.Draw, Plan: p, Switch: true, Offset: half));
-                _steps.Add(new Step(title, text, p.Duration - half, ex.Draw, Plan: p, Side: 2, Offset: half));
+                                    SwitchSeconds, ex.Draw, Plan: p, Switch: true, Offset: swap));
+                _steps.Add(new Step(title, text, p.Duration - half, ex.Draw, Plan: p, Side: 2, Offset: swap));
                 used += p.Prep + p.Duration + SwitchSeconds;
             }
             else
@@ -335,6 +338,27 @@ public sealed class BreakForm : Form
     // ---------- drawing ----------
 
     /// <summary>Text in the interface direction: left-aligned in English, right-aligned (right to left) in Arabic.</summary>
+    Font? _fFit;
+    (string, int, int)? _fitFor;
+
+    /// <summary>The body font, made smaller step by step until the whole text fits the box (cached per text and box).</summary>
+    Font FitBody(Graphics g, string text, Rectangle box)
+    {
+        if (_fitFor == (text, box.Width, box.Height) && _fFit is not null) return _fFit;
+        _fFit?.Dispose();
+        _fFit = null;
+        _fitFor = (text, box.Width, box.Height);
+        var flags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | L.Direction;
+        for (float px = _fBody.Size - 1; px >= 9 * _k; px -= 0.5f * _k)
+        {
+            if (TextRenderer.MeasureText(g, text, _fFit ?? _fBody, new Size(box.Width, int.MaxValue), flags).Height <= box.Height)
+                return _fFit ?? _fBody;
+            _fFit?.Dispose();
+            _fFit = new Font(_fBody.FontFamily, px, GraphicsUnit.Pixel);
+        }
+        return _fFit ?? _fBody;
+    }
+
     static void Say(Graphics g, string s, Font f, Rectangle r, Color c, TextFormatFlags extra = TextFormatFlags.Default) =>
         TextRenderer.DrawText(g, s, f, r, c, extra | L.Direction);
 
@@ -374,20 +398,25 @@ public sealed class BreakForm : Form
         Say(g, title, _fTitle, new Rectangle(pad - S(2), S(50), w - 2 * pad, S(44)), TextMain,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
 
-        // Progression line under the title: level on the ladder and what to aim for in this set.
-        bool chip = !_finished && step.Plan is { Ladder: not null, Level: >= 0 };
+        // Progression line under the title: level on the ladder and what to aim for in this set (reps, or the hold time,
+        // which is exactly what the timer runs).
+        bool ladder = !_finished && step.Plan is { Ladder: not null, Level: >= 0 };
+        string aim = _finished || step.Plan is null || step.Switch ? "" : step.Plan.Aim;
+        bool chip = ladder || aim.Length > 0;
         if (chip)
         {
             var lp = step.Plan!;
-            string line = lp.Rate || lp.Target.Length == 0
+            string line = !ladder ? L.F("AIM: {0}", aim.ToUpperInvariant())
+                : lp.Rate || aim.Length == 0
                 ? $"{L.T(lp.Ladder!.Family).ToUpperInvariant()} · {L.F("LEVEL {0} OF {1}", lp.Level + 1, lp.LevelCount)}" +
-                  (lp.Target.Length > 0 ? "  ·  " + L.F("AIM: {0}", lp.Target.ToUpperInvariant()) : "")
-                : L.F("WARM-UP SET  ·  {0}", lp.Target.ToUpperInvariant());
+                  (aim.Length > 0 ? "  ·  " + L.F("AIM: {0}", aim.ToUpperInvariant()) : "")
+                : L.F("WARM-UP SET  ·  {0}", aim.ToUpperInvariant());
             Say(g, line, _fSmall, new Rectangle(pad, S(94), w - 2 * pad, S(18)), Accent,
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         }
-        Say(g, body, _fBody, new Rectangle(pad, chip ? S(114) : S(98), w - 2 * pad, chip ? S(58) : S(72)),
-            TextMuted, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+        // Long instructions shrink to fit instead of being cut off.
+        var bodyBox = new Rectangle(pad, chip ? S(114) : S(98), w - 2 * pad, chip ? S(58) : S(72));
+        Say(g, body, FitBody(g, body, bodyBox), bodyBox, TextMuted, TextFormatFlags.WordBreak);
 
         var figureArea = new RectangleF(0, S(168), w, S(290));
         if (_finished && _ratings.Count > 0)
@@ -505,7 +534,7 @@ public sealed class BreakForm : Form
         if (disposing)
         {
             _frame.Dispose();
-            _fSmall.Dispose(); _fTitle.Dispose(); _fBody.Dispose(); _fButton.Dispose();
+            _fSmall.Dispose(); _fTitle.Dispose(); _fBody.Dispose(); _fButton.Dispose(); _fFit?.Dispose();
         }
         base.Dispose(disposing);
     }

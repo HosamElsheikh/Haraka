@@ -29,6 +29,7 @@ public sealed class TranslationTests
     static IEnumerable<string> KeysInData()
     {
         foreach (var e in Exercises.Catalog) { yield return e.Name; yield return e.Instructions; }
+        foreach (var aim in Exercises.Aims.Values) yield return aim;
         foreach (var l in Ladders.All) yield return l.Family;
         foreach (var (_, name, unlocks) in GearInfo.Items) { yield return name; yield return unlocks; }
         foreach (var p in Enum.GetNames<Prayer>()) yield return p;

@@ -46,8 +46,15 @@ public sealed class LadderState
 public sealed record Planned(Exercise Ex, Ladder? Ladder = null, int Level = -1, int LevelCount = 0, bool Rate = false,
                              int Prep = 15, int? Seconds = null, string Target = "")
 {
-    /// <summary>How long this set runs (warm-up sets are shorter than the exercise's normal set).</summary>
-    public int Duration => Ex.TwoSided ? Ex.Seconds : Seconds ?? Ex.Seconds;   // two-sided animations are timed to their own length
+    /// <summary>How long this set runs (warm-up sets are shorter than the exercise's normal set). Two-sided moves keep
+    /// their own length (the animation is timed to it), except holds: those run exactly as long as the hold asks.</summary>
+    public int Duration => Ex.TwoSided && !Ex.Hold ? Ex.Seconds : Seconds ?? Ex.Seconds;
+
+    /// <summary>What to aim for, shown on the break window: the ladder target, "hold 45 s" for a hold, or the move's
+    /// own rep count ("8 slow reps"). Empty for stretches and cardio, where the timer is the whole job.</summary>
+    public string Aim => Target.Length > 0 || Ladder?.Slot == LadderSlot.Pelvic ? Target
+        : Ex.Hold ? (Ex.TwoSided ? L.F("hold {0} s per side", Duration / 2) : L.F("hold {0} s", Duration))
+        : Exercises.Aims.TryGetValue(Ex.Name, out var aim) ? L.T(aim) : "";
 }
 
 public static class Ladders
@@ -183,8 +190,7 @@ public static class Ladders
         bool perSide = e.TwoSided;
         if (e.Hold)
         {
-            int[] holds = perSide ? new[] { 15, 20, 25 } : new[] { 20, 30, 40 };
-            int sec = holds[Math.Clamp(dose, 0, 2)];
+            int sec = HoldSeconds(e, dose);
             return perSide ? L.F("hold {0} s per side", sec) : L.F("hold {0} s", sec);
         }
         if (ceiling && dose >= l.Doses - 1) return perSide ? L.T("8 reps per side, 3-second lowering") : L.T("8 reps, 3-second lowering");
@@ -194,6 +200,13 @@ public static class Ladders
             (1, false) => L.T("6-7 slow reps"), (1, true) => L.T("6-7 slow reps per side"),
             (_, false) => L.T("8 slow reps"), (_, true) => L.T("8 slow reps per side"),
         };
+    }
+
+    /// <summary>How long a hold lasts at this dose (per side for two-sided holds). The set's timer runs exactly this long.</summary>
+    public static int HoldSeconds(Exercise e, int dose)
+    {
+        int[] holds = e.TwoSided ? new[] { 15, 20, 25 } : new[] { 20, 30, 40 };
+        return holds[Math.Clamp(dose, 0, 2)];
     }
 
     /// <summary>True when there is no harder rung you can do (top of the ladder, or the next one needs equipment).</summary>
@@ -360,9 +373,11 @@ public static class Planner
         if (real is null || real.Value.Index != step.Value.Index) rate = false;
         int dose = easier || real is null || step.Value.Index != real.Value.Index ? 0 : st.Dose;
         bool ceiling = Ladders.AtCeiling(l, s, step.Value.Index);
-        string target = easier ? (step.Value.Ex.Hold ? "an easy hold" : "about 10 easy reps") : Ladders.Target(l, step.Value.Ex, dose, ceiling);
-        return new Planned(step.Value.Ex, l, step.Value.Index, l.StepNames.Length, rate,
-                           easier ? WarmupPrep : 15, easier ? WarmupSeconds : null, target);
+        var ex = step.Value.Ex;
+        string target = easier && !ex.Hold ? L.T("about 10 easy reps") : Ladders.Target(l, ex, dose, ceiling);
+        // A hold's timer is the hold itself: "hold 20 s" runs 20 s (two-sided: that long on each side).
+        int? seconds = ex.Hold ? Ladders.HoldSeconds(ex, dose) * (ex.TwoSided ? 2 : 1) : easier ? WarmupSeconds : null;
+        return new Planned(ex, l, step.Value.Index, l.StepNames.Length, rate, easier ? WarmupPrep : 15, seconds, target);
     }
 
     static Exercise Pick(IReadOnlyList<Exercise> list, int i) => list[((i % list.Count) + list.Count) % list.Count];

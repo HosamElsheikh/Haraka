@@ -167,4 +167,44 @@ public sealed class ProgressionTests : IDisposable
         s.Training.Office = false;
         Assert.Equal("Knee push-ups", Cur(s, push));                                           // back home: same level
     }
+
+    // ---------- what the set asks for matches its timer ----------
+
+    [Theory]
+    [MemberData(nameof(GearSets))]
+    public void A_hold_runs_exactly_as_long_as_it_says_and_rep_moves_say_how_many(Gear gear)
+    {
+        foreach (var kind in Enum.GetValues<BreakKind>())
+            for (int round = 0; round < 8; round++)
+                foreach (var p in Planner.Plan(round, kind, new Settings { Training = { Gear = gear } }))
+                {
+                    if (p.Ex.Hold)
+                    {
+                        string want = p.Ex.TwoSided ? $"hold {p.Duration / 2} s per side" : $"hold {p.Duration} s";
+                        Assert.Equal(want, p.Aim);                                                // "hold 20 s" runs 20 s
+                    }
+                    else if (Exercises.Aims.ContainsKey(p.Ex.Name) || p.Ladder is { Slot: not LadderSlot.Pelvic })
+                        Assert.False(p.Aim.Length == 0, $"{kind} round {round}: {p.Ex.Name} says no count");
+                }
+    }
+
+    [Fact]
+    public void Plank_at_the_first_dose_is_a_20_second_set_and_side_plank_15_s_a_side()
+    {
+        var s = new Settings();
+        var plank = Planner.Plan(0, BreakKind.Strength, s).First(p => p.Ex.Name == "Plank");
+        Assert.Equal(20, plank.Duration);
+        Assert.Equal("hold 20 s", plank.Aim);
+        var side = Planner.Plan(1, BreakKind.Finisher, s).First(p => p.Ex.Name == "Side plank (knees)");
+        Assert.Equal(30, side.Duration);
+        Assert.Equal("hold 15 s per side", side.Aim);
+        var sky = Planner.Plan(0, BreakKind.WakeUp, s).First(p => p.Ex.Name == "Squat sky reaches");
+        Assert.Equal("8 slow reps", sky.Aim);
+    }
+
+    [Fact]
+    public void Every_rep_aim_names_a_real_exercise()
+    {
+        foreach (var name in Exercises.Aims.Keys) Assert.Contains(Exercises.Catalog, e => e.Name == name);
+    }
 }
