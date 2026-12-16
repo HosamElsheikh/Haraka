@@ -187,7 +187,12 @@ internal static class Program
         bool owned;
         try { owned = mutex.WaitOne(args.Contains("--after") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero); }
         catch (AbandonedMutexException) { owned = true; }   // the copy before ended without letting go: it's ours now
-        if (!owned) { Crash.Note($"not started: already running ({Environment.ProcessPath})"); return; }
+        if (!owned)
+        {
+            Crash.Note($"not started: already running ({Environment.ProcessPath})");
+            if (!args.Contains("--after")) ShowSignal.Ring();   // opened from Search / Start: show the running copy's settings
+            return;
+        }
         Crash.Note($"started {Updater.Current}{(Restarted ? " after a crash" : Updated ? " (updated)" : RolledBack is not null ? " (rolled back)" : args.Contains("--after") ? " (restart)" : "")}: {Environment.ProcessPath}");
 
         Crash.Install();

@@ -47,6 +47,8 @@ the new one to `%LOCALAPPDATA%\Haraka` and starts it; your settings and history 
 
 Copy `publish\Haraka.exe` somewhere permanent (e.g. `%LOCALAPPDATA%\Haraka\`), then run it once.
 On first run it registers itself to start with Windows (HKCU Run key, no admin needed).
+It also adds a Start menu shortcut (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Haraka.lnk`), so it shows up
+in Windows Search; opening it from there while it's already running opens its settings window.
 If you move the exe later, toggle "Start with Windows" off and on from the tray menu.
 
 The exe is self-contained: it carries its own .NET, so nothing needs to be installed and removing a .NET runtime can't break it.

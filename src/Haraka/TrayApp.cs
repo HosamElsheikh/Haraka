@@ -15,6 +15,7 @@ public sealed class TrayApp : ApplicationContext
     readonly Icon[] _icons;
     readonly List<ToolStripMenuItem> _pauseItems = new(), _autoStartItems = new(), _updateItems = new();
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
+    readonly EventWaitHandle? _show;   // rung by a second copy (opened from Search / Start): open settings
     readonly ToolStripMenuItem _status = new() { Enabled = false };
     readonly Updater _updater;
     readonly IFeature[] _statusOrder;   // "… breaks today · in a game"
@@ -51,6 +52,9 @@ public sealed class TrayApp : ApplicationContext
         _updater = new Updater(Notify, _ => { _exitReason = "updating to a new version"; ExitThread(); });
         Updater.CleanUp();
         if (Updater.InstalledExe is string installed) AutoStart.PointAt(installed);   // start with Windows = the copy that updates
+        if (!Settings.DisableSaving && Environment.ProcessPath is string exe)
+            StartMenu.Ensure(Updater.InstalledExe ?? exe, installed: Updater.InstalledExe is not null);   // findable in Windows Search
+        if (!Settings.DisableSaving) _show = ShowSignal.Listen();
         if (Program.TestUpdate is string testExe)
             try { _updater.Stage(testExe, Program.TestUpdateCrash); }
             catch (Exception e) { Crash.Note($"--test-update failed: {e.Message}"); }
@@ -212,6 +216,7 @@ public sealed class TrayApp : ApplicationContext
     void Tick()
     {
         if (Crash.Exiting) return;
+        if (_show?.WaitOne(0) == true) OpenSettings();
         var m = _engine.Tick();
         _updater.Tick(_engine.QuietForUpdate);
         UpdateStatus();   // after an update started the new copy this copy is gone: UpdateStatus does nothing then
@@ -381,6 +386,7 @@ public sealed class TrayApp : ApplicationContext
         Crash.Exiting = true;
         Crash.Note(_exitReason ?? "exited");
         _tick.Stop();
+        _show?.Dispose();
         _engine.Close();
         foreach (var t in new[] { _tray, _waterTray, _prayerTray }) { t.Visible = false; t.Dispose(); }
         foreach (var i in _icons) i.Dispose();

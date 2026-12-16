@@ -94,3 +94,120 @@ public static class Idle
         return TimeSpan.FromMilliseconds(unchecked(now - info.dwTime));
     }
 }
+
+/// <summary>
+/// A Start menu shortcut (%APPDATA%\Microsoft\Windows\Start Menu\Programs\Haraka.lnk), so Haraka shows up in Windows
+/// Search and the Start menu's All apps list. No admin needed.
+/// </summary>
+public static class StartMenu
+{
+    public static string ShortcutPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Haraka.lnk");
+
+    /// <summary>
+    /// The installed copy (<paramref name="installed"/> true) always points the shortcut at itself; any other copy adds
+    /// one only if there is none yet, so a build run from Downloads doesn't take it over from the installed copy.
+    /// </summary>
+    public static void Ensure(string exe, bool installed, string? path = null)
+    {
+        try
+        {
+            path ??= ShortcutPath;
+            if (File.Exists(path) && (!installed || string.Equals(Target(path), exe, StringComparison.OrdinalIgnoreCase))) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var link = (IShellLinkW)new ShellLink();
+            try
+            {
+                link.SetPath(exe);
+                link.SetWorkingDirectory(Path.GetDirectoryName(exe)!);
+                link.SetIconLocation(exe, 0);
+                link.SetDescription("Movement breaks, water, prayer times and azkar");
+                ((IPersistFile)link).Save(path, true);
+            }
+            finally { Marshal.FinalReleaseComObject(link); }
+            Crash.Note($"Start menu shortcut → {exe}");
+        }
+        catch (Exception e) { Crash.Note($"couldn't add the Start menu shortcut: {e.Message}"); }
+    }
+
+    internal static string? Target(string lnk)
+    {
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            ((IPersistFile)link).Load(lnk, 0);
+            var sb = new System.Text.StringBuilder(1024);
+            link.GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
+            return sb.ToString();
+        }
+        catch { return null; }
+        finally { Marshal.FinalReleaseComObject(link); }
+    }
+
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink { }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
+    interface IShellLinkW
+    {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszFile, int cch, IntPtr pfd, int fFlags);
+        void GetIDList(out IntPtr ppidl);
+        void SetIDList(IntPtr pidl);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszName, int cch);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszDir, int cch);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszArgs, int cch);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+        void GetHotkey(out short pwHotkey);
+        void SetHotkey(short wHotkey);
+        void GetShowCmd(out int piShowCmd);
+        void SetShowCmd(int iShowCmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszIconPath, int cch, out int piIcon);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
+        void Resolve(IntPtr hwnd, int fFlags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+    }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0000010b-0000-0000-C000-000000000046")]
+    interface IPersistFile
+    {
+        void GetClassID(out Guid pClassID);
+        [PreserveSig] int IsDirty();
+        void Load([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
+        void Save([MarshalAs(UnmanagedType.LPWStr)] string? pszFileName, [MarshalAs(UnmanagedType.Bool)] bool fRemember);
+        void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string pszFileName);
+        void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
+    }
+}
+
+/// <summary>
+/// Opening Haraka again (from Search or the Start menu) while it runs: the new copy rings this, and the running one
+/// opens its settings window instead of the click seeming to do nothing.
+/// </summary>
+public static class ShowSignal
+{
+    const string Name = @"Local\Haraka-Show";
+
+    [DllImport("user32.dll")]
+    static extern bool AllowSetForegroundWindow(int dwProcessId);
+
+    /// <summary>For the running copy: polled from its 1-second tick.</summary>
+    public static EventWaitHandle Listen() => new(false, EventResetMode.AutoReset, Name);
+
+    /// <summary>For a second copy that isn't going to run: asks the running one to show itself.</summary>
+    public static void Ring()
+    {
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting(Name, out var ev)) return;
+            using (ev)
+            {
+                AllowSetForegroundWindow(-1);   // ASFW_ANY: this copy was just started by the user, so it may hand focus on
+                ev.Set();
+            }
+        }
+        catch { /* the running copy is on its way out */ }
+    }
+}
