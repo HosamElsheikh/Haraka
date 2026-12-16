@@ -174,7 +174,7 @@ public sealed class DayCoach : IFeature
                     "", new[] { L.T("OK") }, InfoToast.Crescent), shown: () => _iftarWaterShown = true);
                 return;
             }
-            if (m.Workday && !_iftarWorkoutShown && _s.State.FinisherDate != _day && now >= p.Maghrib.AddMinutes(90) && now < p.Maghrib.AddHours(4)
+            if (m.Workday && !_breaks.Resting && !_iftarWorkoutShown && _s.State.FinisherDate != _day && now >= p.Maghrib.AddMinutes(90) && now < p.Maghrib.AddHours(4)
                 && _attention.May(Priority.Important, m))
             {
                 Show(Priority.Important, 90, () => new InfoToast(InfoToast.Mint, L.T("Light workout after iftar?"),
@@ -205,7 +205,7 @@ public sealed class DayCoach : IFeature
         }
 
         // ----- A run of meetings coming up: take the break in the gap before it -----
-        if (_breaksOn() && _calendar.Configured && _calendar.Next(now) is BusyBlock next && _attention.May(Priority.Important, m))
+        if (_breaksOn() && !_breaks.Resting && _calendar.Configured && _calendar.Next(now) is BusyBlock next && _attention.May(Priority.Important, m))
         {
             var until = next.Start - now;
             var run = _calendar.RunFrom(next);

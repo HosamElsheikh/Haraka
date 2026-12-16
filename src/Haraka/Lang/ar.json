@@ -705,5 +705,16 @@
   "10 per side, alternating": "10 لكل جهة بالتبادل",
   "6 slow rounds": "6 دورات بطيئة",
   "10 each way": "10 في كل اتجاه",
-  "5 of each move": "5 من كل حركة"
+  "5 of each move": "5 من كل حركة",
+  "Rest day": "يوم راحة",
+  "Rest today": "راحة اليوم",
+  "Back to workouts": "العودة للتمارين",
+  "Sick, sore, or back from a match? No exercises or workout for the rest of today, just short walks.": "مريض أو متعب أو عائد من مباراة؟ لا تمارين ولا تمرين نهاية اليوم لبقية اليوم، فقط مشي قصير.",
+  "Resting today: no exercises or workout until tomorrow, just short stand-up walks. Water and prayer carry on.": "راحة اليوم: لا تمارين حتى الغد، فقط وقوف ومشي قصير. تذكيرات الماء والصلاة مستمرة.",
+  "Resting today: time for a short walk": "راحة اليوم: حان وقت مشي قصير",
+  "Resting today: short walk in {0} min": "راحة اليوم: مشي قصير الآن|راحة اليوم: مشي قصير بعد دقيقة|راحة اليوم: مشي قصير بعد دقيقتين|راحة اليوم: مشي قصير بعد {0} دقائق|راحة اليوم: مشي قصير بعد {0} دقيقة|راحة اليوم: مشي قصير بعد {0} دقيقة",
+  "Stand up and walk around": "قم وتمشَّ قليلًا",
+  "Resting today, so no exercises. Just get up and walk around gently for {0} minutes: fill a glass of water, look out of a window.": "اليوم يوم راحة، فلا تمارين. فقط قم وتمشَّ بهدوء|اليوم يوم راحة، فلا تمارين. فقط قم وتمشَّ بهدوء لمدة دقيقة: املأ كوب ماء، وانظر من النافذة.|اليوم يوم راحة، فلا تمارين. فقط قم وتمشَّ بهدوء لمدة دقيقتين: املأ كوب ماء، وانظر من النافذة.|اليوم يوم راحة، فلا تمارين. فقط قم وتمشَّ بهدوء لمدة {0} دقائق: املأ كوب ماء، وانظر من النافذة.|اليوم يوم راحة، فلا تمارين. فقط قم وتمشَّ بهدوء لمدة {0} دقيقة: املأ كوب ماء، وانظر من النافذة.|اليوم يوم راحة، فلا تمارين. فقط قم وتمشَّ بهدوء لمدة {0} دقيقة: املأ كوب ماء، وانظر من النافذة.",
+  "Resting today · next short walk": "راحة اليوم · المشي القصير التالي",
+  "No exercises or workout today": "لا تمارين اليوم"
 }

@@ -136,6 +136,7 @@ public sealed class SettingsForm : Form
         });
         Add(L.T("Breaks"), NavList.Glyph(""), L.T("How often you move, and what you can use."), p =>
         {
+            RestRow(p, s, save);
             SettingsUi.Choice(p, L.T("Sit interval"), new[] { 25, 30, 45, 60 }, SettingsUi.Minutes, () => s.Breaks.SitMinutes, v => s.Breaks.SitMinutes = v, save);
             SettingsUi.Choice(p, L.T("Break length"), new[] { 2, 3, 5 }, SettingsUi.Minutes, () => s.Breaks.BreakMinutes, v => s.Breaks.BreakMinutes = v, save);
             SettingsUi.Choice(p, L.T("Snooze"), new[] { 3, 5, 10 }, SettingsUi.Minutes, () => s.Breaks.SnoozeMinutes, v => s.Breaks.SnoozeMinutes = v, save);
@@ -205,6 +206,35 @@ public sealed class SettingsForm : Form
             p.Row(L.T("Setup"), setup, L.T("Go through the first-start questions again."));
         });
         ShowPage(0);
+    }
+
+    /// <summary>
+    /// "Rest today": sick, sore, or back from a match. No exercise breaks or workouts until tomorrow, only short
+    /// walk-around cards; water, prayer and the routine carry on. Press it again to change your mind.
+    /// </summary>
+    static void RestRow(SettingsPage p, Settings s, Action changed)
+    {
+        bool Resting() => s.State.RestDate == Clock.Today;
+        var button = new PillButton(L.T("Rest today"), Tone.Primary);
+        var row = p.Row(L.T("Rest day"), button);
+        void Refresh()
+        {
+            button.Text = Resting() ? L.T("Back to workouts") : L.T("Rest today");
+            button.Width = Math.Max(button.LogicalToDeviceUnits(96), TextRenderer.MeasureText(button.Text, button.Font).Width + button.LogicalToDeviceUnits(36));
+            row.Detail = Resting()
+                ? L.T("Resting today: no exercises or workout until tomorrow, just short stand-up walks. Water and prayer carry on.")
+                : L.T("Sick, sore, or back from a match? No exercises or workout for the rest of today, just short walks.");
+            button.Invalidate();
+            row.PerformLayout();
+            row.Invalidate();
+        }
+        button.Click += (_, _) =>
+        {
+            s.State.RestDate = Resting() ? "" : Clock.Today;
+            changed();
+            Refresh();
+        };
+        Refresh();
     }
 
     void Add(string title, Action<Graphics, RectangleF, Color> icon, string subtitle, Action<SettingsPage> build)

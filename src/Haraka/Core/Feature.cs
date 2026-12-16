@@ -46,6 +46,8 @@ public interface IBreaks
     /// <summary>No break window for a while (lunch, a walk).</summary>
     void Hold(TimeSpan span);
     void ResetSitTimer();
+    /// <summary>"Rest today" is on: nothing should offer a workout or a break today (you can still start one by hand).</summary>
+    bool Resting { get; }
     event Action<BreakOutcome>? Ended;
 }
 

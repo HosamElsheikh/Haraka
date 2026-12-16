@@ -293,6 +293,43 @@ public sealed class DaySimulatorTests
         });
     }
 
+    // ---- rest day ----
+
+    [Fact]
+    public void A_rest_day_turns_breaks_into_short_walks()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => s.Water.Enabled = false);
+        sim.S.State.RestDate = sim.Clock.Now.ToString("yyyy-MM-dd");
+        Assert.True(sim.Engine.Breaks.Resting);
+        Assert.True(sim.RunUntil("rest-walk", Min(35)), "the walk card comes when the break would");
+        Assert.False(sim.Engine.Breaks.IsOpen);                    // never the exercise window
+        Assert.False(sim.A.Showing("break-soon"));
+    }
+
+    [Fact]
+    public void A_rest_day_keeps_the_stand_up_card_in_calls()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => s.Water.Enabled = false);
+        sim.S.State.RestDate = sim.Clock.Now.ToString("yyyy-MM-dd");
+        sim.Run(Min(20));
+        sim.Probe.Call = new CallInfo(true, false, sim.Clock.Now, false, "Zoom");
+        Assert.True(sim.RunUntil("standup", Min(47)));
+        sim.Probe.Call = CallInfo.None;
+        sim.Run(Min(2));
+        Assert.False(sim.Engine.Breaks.IsOpen);                    // no exercise window after the call either
+    }
+
+    [Fact]
+    public void A_rest_day_ends_at_midnight()
+    {
+        using var sim = new Sim(Monday.AddHours(10), s => s.Water.Enabled = false);
+        sim.S.State.RestDate = sim.Clock.Now.ToString("yyyy-MM-dd");
+        sim.Jump(Monday.AddDays(1).AddHours(10));
+        Assert.False(sim.Engine.Breaks.Resting);
+        sim.Run(Min(35));
+        Assert.True(sim.Engine.Breaks.IsOpen);                     // the next day the exercise window is back
+    }
+
     // ---- Quran and sunnah ----
 
     [Fact]

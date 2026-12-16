@@ -113,6 +113,7 @@ public sealed class GameCoach : IFeature
     {
         if (!_pending || m.InGame || m.Paused || m.BreakOpen || _attention.ExclusiveOpen || m.Now < _notBefore) return;
         _pending = false;
+        if (_breaks.Resting) return;   // resting today: no after-game break either
         _breaks.Start(BreakKind.Game);
     }
 

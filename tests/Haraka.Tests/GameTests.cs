@@ -31,8 +31,22 @@ public sealed class GameTests
         public void StoodUp() { }
         public void Hold(TimeSpan span) { }
         public void ResetSitTimer() { }
+        public bool Resting { get; set; }
         public event Action<BreakOutcome>? Ended;
         public void End(BreakOutcome o) => Ended?.Invoke(o);
+    }
+
+    [Fact]
+    public void No_after_game_break_on_a_rest_day()
+    {
+        var s = new Settings();
+        var breaks = new FakeBreaks { Resting = true };
+        var coach = new GameCoach(s, new Attention(), breaks);
+        var now = T0;
+        for (int sec = 0; sec <= 30 * 60; sec += 5, now = now.AddSeconds(5)) coach.Tick(At(now, coach.Update(now, running: true)));
+        Idle(coach, now, TimeSpan.FromMinutes(10));
+        Assert.Empty(breaks.Started);
+        Assert.False(coach.Pending);
     }
 
     /// <summary>Plays a game of `minutes`, then lets time pass with the game closed; returns the coach.</summary>
