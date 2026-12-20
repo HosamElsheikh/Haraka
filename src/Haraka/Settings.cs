@@ -18,6 +18,8 @@ public sealed class BreakSettings
     public int SnoozeMinutes { get; set; } = 5;
     public int MaxSnoozes { get; set; } = 2;           // in a row, then the snooze button is disabled
     public int AwayResetMinutes { get; set; } = 30;    // no keyboard/mouse (or PC asleep) this long = a break, the sit timer starts over
+    public int WindowOpacity { get; set; } = 100;      // break window opacity, percent (right-click the window to change)
+    public int WindowScale { get; set; } = 100;        // break window size, percent of normal; the layout scales as a whole
 }
 
 /// <summary>Your working day.</summary>

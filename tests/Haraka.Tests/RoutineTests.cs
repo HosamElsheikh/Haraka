@@ -75,3 +75,17 @@ public sealed class UiTests
         Assert.NotNull(bmp);
     }
 }
+
+public sealed class BreakWindowTests
+{
+    [Fact]
+    public void Saved_size_scales_the_whole_window_and_saved_opacity_is_applied()
+    {
+        using var normal = new BreakForm(new Settings(), canSnooze: true, BreakKind.Day);
+        using var big = new BreakForm(new Settings { Breaks = { WindowScale = 150, WindowOpacity = 70 } }, canSnooze: true, BreakKind.Day);
+        Assert.Equal(1.0, normal.Opacity, 2);
+        Assert.Equal(0.7, big.Opacity, 2);
+        Assert.InRange(big.ClientSize.Width / (double)normal.ClientSize.Width, 1.49, 1.51);
+        Assert.InRange(big.ClientSize.Height / (double)normal.ClientSize.Height, 1.49, 1.51);
+    }
+}

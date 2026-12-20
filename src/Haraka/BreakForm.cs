@@ -47,8 +47,8 @@ public sealed class BreakForm : Form
     readonly Stopwatch _animClock = Stopwatch.StartNew();
     readonly System.Windows.Forms.Timer _frame = new() { Interval = 33 };
     readonly Button _next, _snooze, _skip, _done;
-    readonly Font _fSmall, _fTitle, _fBody, _fButton;
-    readonly float _k;
+    Font _fSmall, _fTitle, _fBody, _fButton;
+    float _k;
     readonly int _sitMinutes;
     int _index;
     bool _finished;
@@ -59,7 +59,7 @@ public sealed class BreakForm : Form
 
     public BreakForm(ITrainingSettings settings, bool canSnooze, BreakKind kind)
     {
-        _k = DeviceDpi / 96f;
+        _k = DeviceDpi / 96f * ScaleOf(settings) / 100f;
         _sitMinutes = settings.Breaks.SitMinutes;
         _settings = settings;
         _kind = kind;
@@ -75,11 +75,9 @@ public sealed class BreakForm : Form
         DoubleBuffered = true;
         AutoScaleMode = AutoScaleMode.None;
         ClientSize = new Size(S(640), S(600));
+        Opacity = OpacityOf(settings) / 100.0;
 
-        _fSmall = new Font("Segoe UI Semibold", 12.5f * _k, GraphicsUnit.Pixel);
-        _fTitle = new Font("Segoe UI Semibold", 32 * _k, GraphicsUnit.Pixel);
-        _fBody = new Font("Segoe UI", 15 * _k, GraphicsUnit.Pixel);
-        _fButton = new Font("Segoe UI Semibold", 14 * _k, GraphicsUnit.Pixel);
+        (_fSmall, _fTitle, _fBody, _fButton) = MakeFonts();
 
         _next = MakeButton("", primary: false);
         Tones.Label(_next, L.T("Next"), Tones.Mark.Next);
@@ -100,11 +98,66 @@ public sealed class BreakForm : Form
         LayoutButtons();
 
         MouseDown += DragWindow;
+        ContextMenuStrip = WindowMenu();
         _frame.Tick += OnFrame;
         _frame.Start();
     }
 
     int S(float v) => (int)MathF.Round(v * _k);
+
+    (Font, Font, Font, Font) MakeFonts() => (
+        new Font("Segoe UI Semibold", 12.5f * _k, GraphicsUnit.Pixel),
+        new Font("Segoe UI Semibold", 32 * _k, GraphicsUnit.Pixel),
+        new Font("Segoe UI", 15 * _k, GraphicsUnit.Pixel),
+        new Font("Segoe UI Semibold", 14 * _k, GraphicsUnit.Pixel));
+
+    // ---------- window options (right-click anywhere on the window) ----------
+
+    internal static readonly int[] Opacities = { 100, 90, 80, 70, 60, 50, 40 };
+    internal static readonly int[] Scales = { 70, 80, 90, 100, 115, 130, 150 };
+
+    static int OpacityOf(ITrainingSettings s) => Math.Clamp(s.Breaks.WindowOpacity, 20, 100);
+    static int ScaleOf(ITrainingSettings s) => Math.Clamp(s.Breaks.WindowScale, 50, 200);
+
+    ContextMenuStrip WindowMenu()
+    {
+        var menu = new ContextMenuStrip { RightToLeft = RightToLeft };
+        menu.Items.Add(MenuHelpers.Choice(L.T("Opacity"), Opacities, v => $"{v}%", () => OpacityOf(_settings), SetOpacity));
+        menu.Items.Add(MenuHelpers.Choice(L.T("Window size"), Scales, v => $"{v}%", () => ScaleOf(_settings), SetScale));
+        return menu;
+    }
+
+    void SetOpacity(int percent)
+    {
+        _settings.Breaks.WindowOpacity = percent;
+        _settings.Save();
+        Opacity = percent / 100.0;
+    }
+
+    /// <summary>Resizes the whole window evenly: every position, font and button grows or shrinks together, so the
+    /// layout stays exactly the same. The window keeps its centre where it is.</summary>
+    void SetScale(int percent)
+    {
+        _settings.Breaks.WindowScale = percent;
+        _settings.Save();
+        var centre = new Point(Left + Width / 2, Top + Height / 2);
+        _k = DeviceDpi / 96f * percent / 100f;
+
+        var old = new[] { _fSmall, _fTitle, _fBody, _fButton };
+        (_fSmall, _fTitle, _fBody, _fButton) = MakeFonts();
+        _fFit?.Dispose(); _fFit = null; _fitFor = null;
+        foreach (var b in new[] { _next, _snooze, _skip, _done }) b.Font = _fButton;
+
+        ClientSize = new Size(S(640), S(600));
+        LayoutButtons();
+        LayoutRatings();
+        foreach (var f in old) f.Dispose();
+
+        var area = Screen.FromPoint(centre).WorkingArea;
+        Location = new Point(Math.Clamp(centre.X - Width / 2, area.Left, Math.Max(area.Left, area.Right - Width)),
+                             Math.Clamp(centre.Y - Height / 2, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+        Invalidate(true);
+    }
 
     /// <summary>
     /// Haraka.exe --break-preview &lt;folder&gt; [day|strength|finisher]: renders the break window at a few moments (a prep
@@ -271,23 +324,35 @@ public sealed class BreakForm : Form
                           .DistinctBy(p => p.Ladder!.Id)
                           .Take(6)
                           .ToList();
-        int pad = S(32), bw = S(104), bh = S(32), gap = S(8);
         for (int i = 0; i < plans.Count; i++)
         {
             var row = new RatingRow { Plan = plans[i] };
-            int y = RowTop(i);
             for (int j = 0; j < 3; j++)
             {
                 var (feel, label) = Feels[j];
                 var b = MakeButton(L.T(label), primary: false);
-                b.Font = _fSmall;
-                // The three answers sit on the far side of the row (the right in English, the left in Arabic).
-                int x = ClientSize.Width - pad - (3 - j) * bw - (2 - j) * gap;
-                b.SetBounds(L.Rtl ? ClientSize.Width - x - bw : x, y, bw, bh);
                 b.Click += (_, _) => Choose(row, feel);
                 row.Buttons[j] = b;
             }
             _ratings.Add(row);
+        }
+        LayoutRatings();
+    }
+
+    void LayoutRatings()
+    {
+        int pad = S(32), bw = S(104), bh = S(32), gap = S(8);
+        for (int i = 0; i < _ratings.Count; i++)
+        {
+            int y = RowTop(i);
+            for (int j = 0; j < 3; j++)
+            {
+                var b = _ratings[i].Buttons[j];
+                b.Font = _fSmall;
+                // The three answers sit on the far side of the row (the right in English, the left in Arabic).
+                int x = ClientSize.Width - pad - (3 - j) * bw - (2 - j) * gap;
+                b.SetBounds(L.Rtl ? ClientSize.Width - x - bw : x, y, bw, bh);
+            }
         }
     }
 
@@ -534,6 +599,7 @@ public sealed class BreakForm : Form
         if (disposing)
         {
             _frame.Dispose();
+            ContextMenuStrip?.Dispose();
             _fSmall.Dispose(); _fTitle.Dispose(); _fBody.Dispose(); _fButton.Dispose(); _fFit?.Dispose();
         }
         base.Dispose(disposing);
