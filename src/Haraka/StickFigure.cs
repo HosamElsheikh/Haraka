@@ -142,10 +142,11 @@ public static class AppIcon
         return bmp;
     }
 
-    /// <summary>Which tray icon: the app's own (workouts), water, or prayer.</summary>
-    public enum Kind { Workouts, Water, Prayer }
+    /// <summary>Which tray icon: the app's own (workouts), water, prayer, or after work.</summary>
+    public enum Kind { Workouts, Water, Prayer, Evening }
 
-    static readonly Color Aqua = Color.FromArgb(94, 204, 245), Deep = Color.FromArgb(9, 37, 64), Gold = Color.FromArgb(233, 192, 96);
+    static readonly Color Aqua = Color.FromArgb(94, 204, 245), Deep = Color.FromArgb(9, 37, 64), Gold = Color.FromArgb(233, 192, 96),
+        Dusk = Color.FromArgb(255, 170, 110), DuskInk = Color.FromArgb(48, 41, 92);
 
     /// <summary>
     /// The tray icons, in the logo's style (a disc with one shape): workouts = the logo; water = an aqua disc with a
@@ -171,6 +172,14 @@ public static class AppIcon
             using (var b = new SolidBrush(Deep)) g.FillPath(b, drop);
             if (size >= 24)
                 using (var shine = new SolidBrush(Color.FromArgb(150, Aqua))) g.FillEllipse(shine, Circle(26.5f, 40, 3.5f));
+        }
+        else if (kind == Kind.Evening)
+        {
+            // A sunset disc with a dark check mark: the evening, planned.
+            using (var bg = new SolidBrush(Dusk)) g.FillEllipse(bg, Circle(32, 32, 30));
+            float w = size >= 32 ? 7f : 9f;
+            using var pen = new Pen(DuskInk, w * u) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            g.DrawLines(pen, new[] { new PointF(19 * u, 33 * u), new PointF(28 * u, 42 * u), new PointF(46 * u, 22 * u) });
         }
         else
         {

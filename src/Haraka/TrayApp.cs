@@ -11,7 +11,7 @@ public sealed class TrayApp : ApplicationContext
     readonly Settings _s = Settings.Load();
     readonly Engine _engine;
     readonly NotifyIcon _tray;                 // workouts: the main icon
-    readonly NotifyIcon _waterTray, _prayerTray;
+    readonly NotifyIcon _waterTray, _prayerTray, _eveningTray;
     readonly Icon[] _icons;
     readonly List<ToolStripMenuItem> _pauseItems = new(), _autoStartItems = new(), _updateItems = new();
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
@@ -23,6 +23,7 @@ public sealed class TrayApp : ApplicationContext
     string? _exitReason;   // for haraka.log
     SettingsForm? _settingsForm;
     WeekForm? _weekForm;
+    PlannerForm? _planner;
 
     Attention Attention => _engine.Attention;
 
@@ -39,14 +40,17 @@ public sealed class TrayApp : ApplicationContext
         }
         Sounds.Theme = Sounds.Themes.Contains(_s.App.SoundTheme) ? _s.App.SoundTheme : Sounds.DefaultTheme;
 
-        // Created prayer → water → workouts, so Windows shows them in that order with the logo nearest the clock.
-        _icons = new[] { AppIcon.Create(32, AppIcon.Kind.Prayer), AppIcon.Create(32, AppIcon.Kind.Water), AppIcon.Create(32, AppIcon.Kind.Workouts) };
+        // Created after work → prayer → water → workouts, so Windows shows them in that order with the logo nearest the clock.
+        _icons = new[] { AppIcon.Create(32, AppIcon.Kind.Prayer), AppIcon.Create(32, AppIcon.Kind.Water), AppIcon.Create(32, AppIcon.Kind.Workouts),
+                         AppIcon.Create(32, AppIcon.Kind.Evening) };
+        _eveningTray = new NotifyIcon { Icon = _icons[3], Visible = false, Text = "Haraka" };   // shown after work (UpdateStatus)
         _prayerTray = new NotifyIcon { Icon = _icons[0], Visible = true, Text = "Haraka" };
         _waterTray = new NotifyIcon { Icon = _icons[1], Visible = true, Text = "Haraka" };
         _tray = new NotifyIcon { Icon = _icons[2], Visible = true, Text = "Haraka" };
 
         _engine = new Engine(_s, new WindowsProbe(_s));
         _engine.Changed += UpdateStatus;
+        _engine.Evening.OpenRequested += OpenPlanner;
         _statusOrder = new IFeature[] { _engine.Games, _engine.Breaks };
         // The updater has already started the new copy (and heard from it): this one just leaves.
         _updater = new Updater(Notify, _ => { _exitReason = "updating to a new version"; ExitThread(); });
@@ -83,6 +87,12 @@ public sealed class TrayApp : ApplicationContext
         _engine.Faith.AddMenu(prayerMenu);
         AddShared(prayerMenu);
 
+        var eveningMenu = new MenuBuilder();
+        _engine.Evening.AddMenu(eveningMenu);
+        AddShared(eveningMenu);
+
+        Hook(_eveningTray, eveningMenu.BuildFlat("evening", out var eveningOpening), eveningOpening, AppIcon.Kind.Evening, () => EveningLine,
+            leftClick: () => OpenPlanner("tonight"));
         Hook(_tray, menu.Build().ToList(), null, AppIcon.Kind.Workouts, () => _status.Text,
             () => _engine.Breaks.StatusCard(_engine.Peek(), _engine.Water.MlToday, OpenWeek));
         Hook(_waterTray, waterMenu.BuildFlat("water", out var waterOpening), waterOpening, AppIcon.Kind.Water, () => WaterLine,
@@ -161,6 +171,18 @@ public sealed class TrayApp : ApplicationContext
         _settingsForm.Show();
     }
 
+    /// <summary>The after-work planner, at a page ("tonight", "week", "lists", "food", "me").</summary>
+    void OpenPlanner(string page)
+    {
+        if (_planner is not { IsDisposed: false })
+        {
+            _planner = new PlannerForm(_s, _engine.Evening);
+            _planner.Show();
+        }
+        _planner.Open(page);
+        _planner.Activate();
+    }
+
     void OpenWeek()
     {
         if (_weekForm is { IsDisposed: false }) { _weekForm.Activate(); return; }
@@ -186,7 +208,8 @@ public sealed class TrayApp : ApplicationContext
     /// Gives a tray icon its menu; left-click shows its status in a small card that goes away by itself (the icon's own
     /// card when it has one: the water glass with the weather, the next prayer with its countdown).
     /// </summary>
-    void Hook(NotifyIcon icon, List<ToolStripItem> items, Action? opening, AppIcon.Kind kind, Func<string?> status, Func<CardRequest?>? card = null)
+    void Hook(NotifyIcon icon, List<ToolStripItem> items, Action? opening, AppIcon.Kind kind, Func<string?> status, Func<CardRequest?>? card = null,
+        Action? leftClick = null)
     {
         var strip = new ContextMenuStrip { RightToLeft = L.Rtl ? RightToLeft.Yes : RightToLeft.No };
         strip.Items.AddRange(items.ToArray());
@@ -195,6 +218,7 @@ public sealed class TrayApp : ApplicationContext
         icon.MouseClick += (_, e) =>
         {
             if (e.Button != MouseButtons.Left) return;
+            if (leftClick is not null) { leftClick(); return; }   // the planner opens straight away
             UpdateStatus();
             if (card?.Invoke() is CardRequest own) { Attention.Show(own); return; }
             string text = status() ?? "";
@@ -202,13 +226,13 @@ public sealed class TrayApp : ApplicationContext
             {
                 Key = "status",
                 Priority = Priority.Nudge,
-                Lifetime = TimeSpan.FromSeconds(6),
                 Create = () => new InfoToast(InfoToast.Mint, "Haraka", text, "", new[] { L.T("OK") }, InfoToast.Logo(kind)),
             });
         };
     }
 
     string WaterLine => _engine.Last is Moment m && _engine.Water.Status(m) is { } w ? w : L.T("Water reminders");
+    string EveningLine => _engine.Last is Moment m && _engine.Evening.Status(m) is { } x ? x : L.T("After work");
     string PrayerLine => _engine.Last is Moment m && _engine.Prayer.Status(m) is { } p ? p : L.T("Prayer times and azkar");
 
     static void Tip(NotifyIcon icon, string text) => icon.Text = text.Length > 120 ? text[..120] : text;
@@ -237,9 +261,12 @@ public sealed class TrayApp : ApplicationContext
         // Hovering the water icon also shows the weather: "Partly cloudy, 29° · Cairo" / "Feels like 31° · 22% humidity".
         Tip(_waterTray, $"Haraka — {WaterLine}" + (_engine.Water.Weather is WeatherNow w ? "\n" + WaterCoach.CardWeather(w) : ""));
         Tip(_prayerTray, $"Haraka — {PrayerLine}");
+        Tip(_eveningTray, $"Haraka — {EveningLine}");
         // A feature you switched off takes its icon with it (the workouts icon always stays: it has Settings and Exit).
         _waterTray.Visible = _s.Water.Enabled;
         _prayerTray.Visible = _s.Prayers.Athan || _s.Azkar.Enabled || _s.Faith.Enabled;
+        // After work: on a workday only once you press "Done for today"; on a day off, all day.
+        _eveningTray.Visible = _engine.Evening.AfterWork(_engine.Peek());
     }
 
     /// <summary>Share your setup with a friend: preferences only (never your location, calendar link, levels or history).</summary>
@@ -388,7 +415,7 @@ public sealed class TrayApp : ApplicationContext
         _tick.Stop();
         _show?.Dispose();
         _engine.Close();
-        foreach (var t in new[] { _tray, _waterTray, _prayerTray }) { t.Visible = false; t.Dispose(); }
+        foreach (var t in new[] { _tray, _waterTray, _prayerTray, _eveningTray }) { t.Visible = false; t.Dispose(); }
         foreach (var i in _icons) i.Dispose();
         base.ExitThreadCore();
     }

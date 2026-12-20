@@ -85,4 +85,46 @@ public sealed class AttentionTests
         Assert.Equal(1, a.CardCount);
         athan.Dispose();
     }
+
+    // ---- how long cards stay ----
+
+    static readonly DateTime Noon = new(2030, 1, 6, 12, 0, 0);
+
+    /// <summary>Ticks the arbiter once a second for this long.</summary>
+    static void Run(Attention a, FakeClock clock, TimeSpan span)
+    {
+        for (var end = clock.Now + span; clock.Now < end; clock.Advance(TimeSpan.FromSeconds(1))) a.Tick(At());
+    }
+
+    [Fact]
+    public void Every_card_goes_after_five_seconds_even_while_the_athan_plays()
+    {
+        var clock = new FakeClock(Noon);
+        using var _ = Clock.Use(clock);
+        var a = new Attention { Headless = true };
+        a.Show(new CardRequest
+        {
+            Key = "prayer", Priority = Priority.Urgent, Lifetime = PrayerCoach.CardLifetime,
+            Create = () => new Form { ShowInTaskbar = false },
+        });
+        a.Show(new CardRequest
+        {
+            Key = "long", Priority = Priority.Important, Lifetime = TimeSpan.FromMinutes(10),
+            Create = () => new Form { ShowInTaskbar = false },
+        });
+
+        Assert.Equal(TimeSpan.FromSeconds(5), Attention.MaxLifetime);
+        Run(a, clock, TimeSpan.FromSeconds(3));
+        Assert.True(a.Showing("prayer"));
+        Run(a, clock, TimeSpan.FromSeconds(3));
+        Assert.False(a.Showing("prayer"));   // the athan plays on; its card is gone
+        Assert.False(a.Showing("long"));     // a longer lifetime asked for is capped
+    }
+
+    [Fact]
+    public void Every_card_has_its_own_deadline_even_if_the_loop_stalls()
+    {
+        var card = new CardRequest { Key = "k", Priority = Priority.Nudge, Lifetime = TimeSpan.FromSeconds(12), Create = () => new Form() };
+        Assert.Equal(TimeSpan.FromSeconds(7), Attention.DeadlineOf(card));
+    }
 }

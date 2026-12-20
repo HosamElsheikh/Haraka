@@ -80,6 +80,7 @@ internal static class SettingsUi
         Check(p, L.T("Morning and evening azkar"), () => s.Azkar.Enabled, v => s.Azkar.Enabled = v, changed);
         Check(p, L.T("Quran and sunnah reminders"), () => s.Faith.Enabled, v => s.Faith.Enabled = v, changed);
         Check(p, L.T("Stretch break after each game"), () => s.Games.AfterGameBreak, v => s.Games.AfterGameBreak = v, changed);
+        Check(p, L.T("After-work planner (study, gym, food, lists)"), () => s.Evening.Enabled, v => s.Evening.Enabled = v, changed);
     }
 
     public static void GearRows(SettingsPage p, Settings s, Action changed)

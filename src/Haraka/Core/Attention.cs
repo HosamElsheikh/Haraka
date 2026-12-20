@@ -23,12 +23,8 @@ public sealed class CardRequest
     public required Func<Form> Create { get; init; }
     /// <summary>Meant for meetings too (water without sound, "stand up", "stand while you listen").</summary>
     public bool MeetingCard { get; init; }
-    /// <summary>How long the card stays before it goes away by itself, unanswered.</summary>
-    public TimeSpan Lifetime { get; init; } = TimeSpan.FromSeconds(60);
-    /// <summary>Stays past its lifetime while this is true (e.g. the athan is still playing)…</summary>
-    public Func<bool>? HoldWhile { get; init; }
-    /// <summary>…but never longer than this in all.</summary>
-    public TimeSpan MaxHold { get; init; } = TimeSpan.FromMinutes(5);
+    /// <summary>How long the card stays before it goes away by itself, unanswered. Never more than <see cref="Attention.MaxLifetime"/>.</summary>
+    public TimeSpan Lifetime { get; init; } = Attention.MaxLifetime;
     /// <summary>The card is on screen: hook its answer, count it as shown.</summary>
     public Action<Form>? Shown { get; init; }
 }
@@ -37,6 +33,12 @@ public sealed class CardRequest
 public interface IExpiring
 {
     void Expire();
+
+    /// <summary>
+    /// A safety net of the card's own: it fades away this long after it appeared whatever happens elsewhere (should the
+    /// once-a-second loop that normally expires it ever stall, the card still never stays on screen).
+    /// </summary>
+    void ExpireAfter(TimeSpan limit);
 }
 
 /// <summary>
@@ -65,6 +67,15 @@ public sealed class Attention
         public DateTime ShownAt { get; } = shownAt;
         public bool Expiring { get; set; }
     }
+
+    /// <summary>Every card goes after this, answered or not, whatever it is about (the athan keeps playing after its card goes).</summary>
+    public static readonly TimeSpan MaxLifetime = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a card stays, unanswered (its own lifetime, capped).</summary>
+    internal static TimeSpan LifetimeOf(CardRequest r) => r.Lifetime < MaxLifetime ? r.Lifetime : MaxLifetime;
+
+    /// <summary>The card's own last-resort deadline: its stay plus a little slack for the loop.</summary>
+    internal static TimeSpan DeadlineOf(CardRequest r) => LifetimeOf(r) + TimeSpan.FromSeconds(2);
 
     readonly List<Live> _cards = new();
     readonly List<CardRequest> _wishes = new();
@@ -167,12 +178,13 @@ public sealed class Attention
         _cards.Add(live);
         card.FormClosed += (_, _) => _cards.Remove(live);
         r.Shown?.Invoke(card);
+        if (card is IExpiring own) own.ExpireAfter(DeadlineOf(r));
         if (Headless) _ = card.Handle;   // a real window (so closing it raises FormClosed), never on screen
         else card.Show();
         return card;
     }
 
-    /// <summary>Every card goes away by itself once its time is up (held a little longer while, say, the athan plays).</summary>
+    /// <summary>Every card goes away by itself once its time is up.</summary>
     void ExpireCards(DateTime now)
     {
         foreach (var c in _cards.ToList())
@@ -180,8 +192,7 @@ public sealed class Attention
             if (c.Card.IsDisposed || c.Expiring) continue;
             var age = now - c.ShownAt;
             if (age < TimeSpan.Zero) age = TimeSpan.Zero;
-            if (age < c.Request.Lifetime) continue;
-            if (c.Request.HoldWhile?.Invoke() == true && age < c.Request.MaxHold) continue;
+            if (age < LifetimeOf(c.Request)) continue;
             c.Expiring = true;
             if (!Headless && c.Card is IExpiring e) e.Expire();   // fades out, unanswered
             else c.Card.Close();

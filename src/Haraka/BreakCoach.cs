@@ -199,7 +199,6 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         {
             Key = RestWalkKey,
             Priority = Priority.Important,
-            Lifetime = TimeSpan.FromSeconds(90),
             Create = () => new InfoToast(InfoToast.Mint, L.T("Stand up and walk around"),
                 L.F("Resting today, so no exercises. Just get up and walk around gently for {0} minutes: fill a glass of water, look out of a window.", RestWalkMinutes),
                 "", new[] { L.T("Done"), L.T("Later") }, InfoToast.WalkArt),
@@ -240,7 +239,6 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
             Key = StandUpKey,
             Priority = Priority.Nudge,
             MeetingCard = true,
-            Lifetime = TimeSpan.FromSeconds(45),
             Create = () => new InfoToast(InfoToast.Mint, L.T("Stand up for a minute"), camera
                     ? L.T("You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths.")
                     : L.T("You're in a meeting with your camera off: stand up and stay standing for the rest of the call."),
@@ -422,7 +420,6 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         {
             Key = "status",
             Priority = Priority.Nudge,
-            Lifetime = TimeSpan.FromSeconds(12),
             Create = () => new InfoToast(InfoToast.Mint, lines, shown, InfoToast.Logo(AppIcon.Kind.Workouts)),
             Shown = card => card.FormClosed += (_, _) =>
             {

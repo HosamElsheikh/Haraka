@@ -122,6 +122,48 @@ public sealed class RoutineSettings
     public string CalendarUrl { get; set; } = "";       // published free/busy ICS link ("" = none). Private: never exported.
 }
 
+/// <summary>
+/// After work: you (for calories), the shape of your week (football, gym, study, games, the weekly shop) and your lists.
+/// Personal: never exported.
+/// </summary>
+public sealed class EveningSettings
+{
+    public bool Enabled { get; set; } = true;           // the planner, its tray icon and its cards
+
+    // You: for the calorie and protein targets (0 = not entered yet).
+    public string Sex { get; set; } = "Male";           // Male / Female
+    public int Age { get; set; }
+    public int HeightCm { get; set; }
+    public double WeightKg { get; set; }
+    public string Goal { get; set; } = "Lose";          // Lose / Maintain / Gain
+
+    // Your week. Days are a bit per DayOfWeek (Sunday = bit 0); times are minutes after midnight.
+    public int FootballDays { get; set; } = 1 << (int)DayOfWeek.Monday;
+    public int FootballMinutes { get; set; } = 20 * 60;
+    public int FootballLength { get; set; } = 120;
+    public int GymDays { get; set; } = (1 << (int)DayOfWeek.Sunday) | (1 << (int)DayOfWeek.Wednesday) | (1 << (int)DayOfWeek.Saturday);
+    public int GymLength { get; set; } = 60;             // in the gym; the plan adds the way there and back
+    public string StudyTopic { get; set; } = "";
+    public int StudyWorkday { get; set; } = 60;          // minutes on a work evening
+    public int StudyDayOff { get; set; } = 90;
+    public int GamesWorkday { get; set; }                // League on a work night (0 = none)
+    public int GamesDayOff { get; set; } = 120;          // on a day off, or the night before one
+    public int ShopDay { get; set; } = (int)DayOfWeek.Thursday;   // the weekly shop (-1 = only when the list is long)
+    public int DinnerMinutes { get; set; } = 19 * 60 + 30;
+    public int FamilyMinutes { get; set; } = 60;         // time together, phones away (0 = not planned)
+
+    public List<TaskItem> Tasks { get; set; } = new();
+}
+
+/// <summary>One thing to do or buy.</summary>
+public sealed class TaskItem
+{
+    public string Text { get; set; } = "";
+    public string List { get; set; } = "Shop";          // Shop / Home / Work / Me
+    public string Added { get; set; } = "";             // yyyy-MM-dd
+    public string Done { get; set; } = "";              // yyyy-MM-dd it was ticked off ("" = still to do)
+}
+
 public sealed class AppSettings
 {
     public string SoundTheme { get; set; } = "Chimes";
@@ -174,8 +216,9 @@ public interface IAzkarSettings : ISaves { AzkarSettings Azkar { get; } AppState
 public interface IFaithSettings : ISaves { FaithSettings Faith { get; } AppState State { get; } }
 public interface IGameSettings : ISaves { GameSettings Games { get; } BreakSettings Breaks { get; } }
 public interface IDaySettings : ITrainingSettings, IWorkWeekSettings, IFastingSettings { WaterSettings Water { get; } }
+public interface IEveningSettings : ISaves, IWorkWeekSettings { EveningSettings Evening { get; } FaithSettings Faith { get; } }
 
-public sealed class Settings : IBreakSettings, IWaterSettings, IPrayerSettings, IAzkarSettings, IFaithSettings, IGameSettings, IDaySettings
+public sealed class Settings : IBreakSettings, IWaterSettings, IPrayerSettings, IAzkarSettings, IFaithSettings, IGameSettings, IDaySettings, IEveningSettings
 {
     public const int CurrentVersion = 3;
 
@@ -191,6 +234,7 @@ public sealed class Settings : IBreakSettings, IWaterSettings, IPrayerSettings, 
     public GameSettings Games { get; set; } = new();
     public DetectSettings Detect { get; set; } = new();
     public FaithSettings Faith { get; set; } = new();
+    public EveningSettings Evening { get; set; } = new();
     public AppSettings App { get; set; } = new();
     public AppState State { get; set; } = new();
 

@@ -180,9 +180,14 @@ public sealed class InfoToast : Form, IExpiring
         _closingAt = Now;
     }
 
+    double _deadline = -1;   // seconds after it appeared: the card's own last resort (see IExpiring.ExpireAfter)
+
+    public void ExpireAfter(TimeSpan limit) => _deadline = limit.TotalSeconds;
+
     void OnFrame()
     {
         double t = Now;
+        if (_closingAt < 0 && _deadline > 0 && t >= _deadline) _closingAt = t;
         if (_closingAt < 0) Opacity = Math.Min(1, t / 0.25);
         else
         {

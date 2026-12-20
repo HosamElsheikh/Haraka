@@ -691,6 +691,10 @@ internal sealed class NavList : Painted
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public string Footer { get; set; } = "";
 
+    /// <summary>The line under the app's name (null = "Settings").</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string? Subtitle { get; set; }
+
     public NavList()
     {
         SetStyle(ControlStyles.Selectable, true);
@@ -756,7 +760,7 @@ internal sealed class NavList : Painted
         var nameRect = Ui.Mirror(new Rectangle(Px(20) + logo + Px(12), Px(26), Width - logo - Px(44), Px(22)), Width);
         TextRenderer.DrawText(g, "Haraka", _title, nameRect, Ui.Text, Ui.Flags());
         var subRect = new Rectangle(nameRect.X, Px(47), nameRect.Width, Px(18));
-        TextRenderer.DrawText(g, L.T("Settings"), _small, subRect, Ui.Muted, Ui.Flags());
+        TextRenderer.DrawText(g, Subtitle ?? L.T("Settings"), _small, subRect, Ui.Muted, Ui.Flags());
 
         for (int i = 0; i < _items.Count; i++)
         {

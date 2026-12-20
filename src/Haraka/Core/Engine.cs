@@ -18,6 +18,7 @@ public sealed class Engine
     public FaithCoach Faith { get; }
     public DayCoach Day { get; }
     public GameCoach Games { get; }
+    public EveningCoach Evening { get; }
 
     readonly ISystemProbe _probe;
     readonly IFeature[] _tickOrder;   // the order doesn't decide what shows (the arbiter does): it's who reacts first
@@ -46,7 +47,9 @@ public sealed class Engine
         Faith = new FaithCoach(s, Attention);
         Day = new DayCoach(s, Calendar, Attention, Breaks, Water, () => s.Breaks.Enabled);
         Games = new GameCoach(s, Attention, Breaks, Breaks, Azkar);
-        _tickOrder = new IFeature[] { Water, Prayer, Azkar, Faith, Day, Games, Breaks };
+        Evening = new EveningCoach(s, Attention, day => s.Location.Place.Length == 0 ? null
+            : PrayerTimes.Compute(day, s.Location.Lat, s.Location.Lon, TimeZoneInfo.Local.GetUtcOffset(day), Prayer.Method));
+        _tickOrder = new IFeature[] { Water, Prayer, Azkar, Faith, Day, Games, Evening, Breaks };
 
         // What a finished break means for the others.
         Breaks.Ended += o =>
@@ -59,6 +62,7 @@ public sealed class Engine
         Day.Changed += OnChanged;
         Games.Changed += OnChanged;
         Faith.Changed += OnChanged;
+        Evening.Changed += OnChanged;
     }
 
     void OnChanged() => Changed?.Invoke();

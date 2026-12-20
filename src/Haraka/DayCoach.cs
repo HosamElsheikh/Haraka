@@ -177,7 +177,7 @@ public sealed class DayCoach : IFeature
             if (m.Workday && !_breaks.Resting && !_iftarWorkoutShown && _s.State.FinisherDate != _day && now >= p.Maghrib.AddMinutes(90) && now < p.Maghrib.AddHours(4)
                 && _attention.May(Priority.Important, m))
             {
-                Show(Priority.Important, 90, () => new InfoToast(InfoToast.Mint, L.T("Light workout after iftar?"),
+                Show(Priority.Important, 60, () => new InfoToast(InfoToast.Mint, L.T("Light workout after iftar?"),
                     L.T("In Ramadan the end-of-day workout moves here, once you've eaten and rested. Go easy: answer \"Hard\" if it is."),
                     "", new[] { L.T("Start"), L.T("Not today") }, InfoToast.StandUpArt),
                     shown: () => _iftarWorkoutShown = true,
@@ -230,7 +230,7 @@ public sealed class DayCoach : IFeature
         if (_s.Routine.WrapUp && _wrapShown && _nextStop is DateTime stopAt && now >= stopAt && _stopNudges < 3 && _attention.May(Priority.Important, m))
         {
             int over = Math.Max(1, nowMin - _s.Workday.EndMinutes);
-            Show(Priority.Important, 90, () => new InfoToast(InfoToast.Dawn, L.T("Still working?"),
+            Show(Priority.Important, 60, () => new InfoToast(InfoToast.Dawn, L.T("Still working?"),
                 L.F("You're {0} past your end time. Wrap up while you still have energy for the evening; tomorrow's you will thank you.", Duration(over)),
                 "", new[] { L.T("Wrapping up"), L.T("15 more min") }, InfoToast.SunsetArt),
                 shown: () => _stopNudges++,
@@ -268,7 +268,7 @@ public sealed class DayCoach : IFeature
             && _attention.May(Priority.Nudge, m))
         {
             string weather = WalkWeather(m);
-            Show(Priority.Nudge, 90, () => new InfoToast(InfoToast.Mint, L.T("A walk after lunch"),
+            Show(Priority.Nudge, 60, () => new InfoToast(InfoToast.Mint, L.T("A walk after lunch"),
                 L.T("10 to 15 minutes of walking now blunts the blood-sugar rise after eating. Around the house, the stairs or outside.") + " " + weather,
                 "", new[] { L.T("Walking"), L.T("Not today") }, InfoToast.WalkArt, height: 176),
                 shown: () => _walkShown = true,
@@ -287,7 +287,7 @@ public sealed class DayCoach : IFeature
         if (_s.Routine.DeskCheck && _s.State.DeskCheckWeek != Iso(now) && now >= _deskNext
             && nowMin >= _s.Workday.StartMinutes + 60 && nowMin < _s.Workday.EndMinutes - 60 && _attention.May(Priority.Ambient, m))
         {
-            Show(Priority.Ambient, 90, () => new InfoToast(InfoToast.Mint, L.T("Weekly desk check"),
+            Show(Priority.Ambient, 60, () => new InfoToast(InfoToast.Mint, L.T("Weekly desk check"),
                 L.T("Top of the screen at eye level, about an arm's length away. Elbows near 90°, wrists straight. Feet flat, lower back supported. Window to the side, not behind the screen."),
                 "", new[] { L.T("All good"), L.T("Later") }, InfoToast.MonitorArt, height: 196),
                 answered: a =>
@@ -310,14 +310,13 @@ public sealed class DayCoach : IFeature
 
     const string CardKey = "day";
 
-    /// <summary>Asks for the routine's one card (the arbiter shows it when the rules allow; it goes by itself after `seconds`).</summary>
+    /// <summary>Asks for the routine's one card (the arbiter shows it when the rules allow; it goes by itself after a few seconds, see Attention.MaxLifetime).</summary>
     void Show(Priority priority, int seconds, Func<InfoToast> create, Action? shown = null, Action<int>? answered = null, bool meetingCard = false) =>
         _attention.Want(new CardRequest
         {
             Key = CardKey,
             Priority = priority,
             MeetingCard = meetingCard,
-            Lifetime = TimeSpan.FromSeconds(seconds),
             Create = create,
             Shown = card =>
             {
@@ -377,7 +376,7 @@ public sealed class DayCoach : IFeature
         }
         body += "\n" + EveningWalk(m);
 
-        Show(Priority.Important, 120, () => new InfoToast(InfoToast.Dawn, L.F("Workday done  ·  {0}", L.Day(m.Now.DayOfWeek)), body, "",
+        Show(Priority.Important, 60, () => new InfoToast(InfoToast.Dawn, L.F("Workday done  ·  {0}", L.Day(m.Now.DayOfWeek)), body, "",
             new[] { L.T("Done for today"), L.T("Working late") }, InfoToast.SunsetArt, height: 214),
             shown: () => _wrapShown = true,
             answered: a =>

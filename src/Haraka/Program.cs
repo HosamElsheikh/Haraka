@@ -64,6 +64,13 @@ internal static class Program
             SettingsForm.RenderPreview(args[1]);
             return;
         }
+        // Haraka.exe --planner-preview <folder>  → a PNG of every page of the after-work planner (nothing is saved).
+        if (args.Length >= 2 && args[0] == "--planner-preview")
+        {
+            ApplicationConfiguration.Initialize();
+            PlannerForm.RenderPreview(args[1]);
+            return;
+        }
         if (args.Length >= 2 && args[0] == "--toast-preview")
         {
             InfoToast.RenderPreview(args[1]);

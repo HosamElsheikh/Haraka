@@ -36,6 +36,7 @@ public sealed class TranslationTests
         foreach (var m in PrayerTimes.Methods) yield return m.Name;
         foreach (var t in Sounds.Themes) yield return t;
         foreach (var f in new[] { "Really easy", "Okay", "Hard" }) yield return f;   // the "how did it feel?" buttons
+        foreach (var (name, _, _) in Nutrition.Presets) yield return name;   // the usual foods (Food page)
     }
 
     static readonly Regex Placeholder = new(@"\{\d+\}", RegexOptions.Compiled);

@@ -15,7 +15,7 @@ public sealed class FaithCoach : IFeature
     readonly IFaithSettings _s;
     readonly Attention _attention;
     const string CardKey = "faith";
-    static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(90);
+    static readonly TimeSpan CardLifetime = Attention.MaxLifetime;
 
     string _day = "";
     int _quranAsks, _duhaAsks, _windAsks;

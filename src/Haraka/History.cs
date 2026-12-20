@@ -19,6 +19,22 @@ public sealed class DayRecord
     public bool Duha { get; set; }                       // prayed Duha
     public bool Witr { get; set; }                       // wound down before bed (witr, sleep azkar)
     public Dictionary<string, int> LevelsAtStart { get; set; } = new();   // progression rung per ladder when the day started
+
+    // ---- after work (the evening planner) ----
+    public int StudyMinutes { get; set; }                // minutes studied (timed sessions)
+    public string Gym { get; set; } = "";                // "done" / "skipped" / "" (not answered)
+    public string Football { get; set; } = "";           // "done" / "skipped" / ""
+    public List<FoodEntry> Food { get; set; } = new();   // what you ate (estimates)
+    public double WeightKg { get; set; }                 // weighed in on this day (0 = not)
+}
+
+/// <summary>One thing eaten: a name, its calories and protein (estimates), and when.</summary>
+public sealed class FoodEntry
+{
+    public string Name { get; set; } = "";
+    public int Kcal { get; set; }
+    public int Protein { get; set; }                     // grams
+    public string At { get; set; } = "";                 // HH:mm
 }
 
 /// <summary>A summary of several days (the last 7, or the 7 before that).</summary>

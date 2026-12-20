@@ -6,8 +6,17 @@ built on r/bodyweightfitness's **Recommended Routine**, progressions that follow
 drink-water reminders, prayer times with the athan, morning and evening azkar, a daily Quran reading and the sunnah
 prayers, and a daily routine around calls, screen sharing and games.
 
-Every card Haraka shows (the athan, azkar, water, a stand-up, an app message) goes away by itself after a minute or so
-if you don't answer it; nothing piles up in Windows' notification centre.
+Every card Haraka shows (the athan, azkar, water, a stand-up, an app message) goes away by itself after 5 seconds;
+the athan keeps playing (stop it from the prayer icon's menu). Each card also carries its own deadline, so it closes
+even if the rest of the app stalls. Nothing piles up in Windows' notification centre.
+
+A fourth tray icon (a sunset disc with a check mark) is the **after-work planner**: each evening planned around your
+prayers, with dinner, the gym (a beginner's full-body A/B), football (Monday 8 PM by default), study in 50-minute
+sessions, family time, the weekly shop, and League only when the next day is off. It also keeps shopping and to-do
+lists, and counts food against a calorie and protein target worked out from your age, height, weight and goal plus the
+exercise Haraka records. On a workday the icon appears once you press "Done for today" (on a day off, all day).
+Left-click it to open the plan; the rest of the week is set under About me. Its cards (tonight's
+plan, gym time, football in an hour, League time's up) follow the same rules as every other card.
 
 Haraka was called StandUp before. On its first start it copies your settings, history and athan recording from
 `%APPDATA%\StandUp` to `%APPDATA%\Haraka`, and moves the start-with-Windows entry to the new name.

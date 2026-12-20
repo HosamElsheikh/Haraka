@@ -406,8 +406,11 @@ public sealed class PrayerCoach : IFeature
         }
     }
 
-    /// <summary>Cards stay this long, then go by themselves. The athan carries on (stop it from the card or the menu).</summary>
-    internal static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(90), HeadsUpLifetime = TimeSpan.FromSeconds(45);
+    /// <summary>
+    /// The athan card and the heads-up go after a few seconds like every card; the athan plays on (stop it from the card
+    /// while it's up, or from the tray menu: Prayer → Stop athan).
+    /// </summary>
+    internal static readonly TimeSpan CardLifetime = Attention.MaxLifetime, HeadsUpLifetime = Attention.MaxLifetime;
 
     CardRequest HeadsUp(Prayer p, DateTime at, TimeSpan left, bool quiet) => new()
     {
@@ -461,11 +464,11 @@ public sealed class PrayerCoach : IFeature
         {
             Key = CardKey,
             Priority = Priority.Urgent,
-            Lifetime = CardLifetime,
+            Lifetime = CardLifetime,   // the card goes, the athan plays on
             Create = () => new InfoToast(InfoToast.Gold, Title(p, at), body, note, new[] { L.T("Stop athan") }, InfoToast.Crescent),
             Shown = card => card.FormClosed += (_, _) =>
             {
-                if (((InfoToast)card).Answer == 0) AthanPlayer.Stop();   // "Stop athan"; left alone, the card goes and the athan plays on
+                if (((InfoToast)card).Answer == 0) AthanPlayer.Stop();   // "Stop athan"
                 Changed?.Invoke();
             },
         });
@@ -520,7 +523,6 @@ public sealed class PrayerCoach : IFeature
         {
             Key = "status",
             Priority = Priority.Nudge,
-            Lifetime = TimeSpan.FromSeconds(12),
             Create = () => new InfoToast(InfoToast.Gold, lines, new[] { L.T("OK"), L.T("Today's times") }, InfoToast.Crescent),
             Shown = card => card.FormClosed += (_, _) =>
             {
@@ -547,7 +549,6 @@ public sealed class PrayerCoach : IFeature
     {
         Key = "status",
         Priority = Priority.Nudge,
-        Lifetime = TimeSpan.FromSeconds(12),
         Create = () => new InfoToast(InfoToast.Gold, title, body, _s.Location.Place.Split(',')[0], new[] { L.T("OK") }, InfoToast.Crescent, height)
         {
             Table = table,

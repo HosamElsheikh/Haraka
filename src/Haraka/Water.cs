@@ -199,7 +199,7 @@ public sealed class WaterCoach : IFeature
     }
 
     /// <summary>The card stays a minute, then fades (asked again 20 minutes later, without adding the missed amount).</summary>
-    internal static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(60);
+    internal static readonly TimeSpan CardLifetime = Attention.MaxLifetime;
 
     public void ShowNow() => Show("", PerReminder, special: false, now: true);
 
@@ -305,7 +305,6 @@ public sealed class WaterCoach : IFeature
         {
             Key = "status",
             Priority = Priority.Nudge,
-            Lifetime = TimeSpan.FromSeconds(12),
             Create = () => new InfoToast(InfoToast.Water, lines, buttons, InfoToast.Glass(fill)),
             Shown = card => card.FormClosed += (_, _) =>
             {

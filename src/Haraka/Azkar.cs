@@ -480,7 +480,7 @@ public sealed class AzkarCoach : IFeature, IPausable
     public void ShowNow(bool morning) => OpenReader(morning, manual: true);
 
     /// <summary>The offer stays a minute, then goes by itself (asked again later, three times at most).</summary>
-    internal static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(60);
+    internal static readonly TimeSpan CardLifetime = Attention.MaxLifetime;
 
     CardRequest Offer(bool morning) => new()
     {
