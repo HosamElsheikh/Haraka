@@ -198,8 +198,8 @@ public sealed class WaterCoach : IFeature
         Changed?.Invoke();
     }
 
-    /// <summary>The card stays a minute, then fades (asked again 20 minutes later, without adding the missed amount).</summary>
-    internal static readonly TimeSpan CardLifetime = Attention.MaxLifetime;
+    /// <summary>The card stays 10 seconds, longer than the others, then fades (asked again 20 minutes later, without adding the missed amount).</summary>
+    internal static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(10);
 
     public void ShowNow() => Show("", PerReminder, special: false, now: true);
 
@@ -236,6 +236,7 @@ public sealed class WaterCoach : IFeature
             Priority = Priority.Nudge,
             MeetingCard = true,
             Lifetime = CardLifetime,
+            Cap = CardLifetime,
             Create = () => new WaterToast(L.T("Water time"), body, progress, weather,
                 Math.Min(1f, had / (float)target), Math.Min(1f, (had + ml) / (float)target), sky: sky),
             Shown = card =>

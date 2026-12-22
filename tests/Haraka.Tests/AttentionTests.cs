@@ -122,6 +122,20 @@ public sealed class AttentionTests
     }
 
     [Fact]
+    public void The_water_card_stays_ten_seconds()
+    {
+        var clock = new FakeClock(Noon);
+        using var _ = Clock.Use(clock);
+        var a = new Attention { Headless = true };
+        new WaterCoach(new Settings { Water = { Sound = false } }, a) { FetchWeather = false }.ShowNow();
+
+        Run(a, clock, TimeSpan.FromSeconds(9));
+        Assert.True(a.Showing("water"));
+        Run(a, clock, TimeSpan.FromSeconds(3));
+        Assert.False(a.Showing("water"));
+    }
+
+    [Fact]
     public void Every_card_has_its_own_deadline_even_if_the_loop_stalls()
     {
         var card = new CardRequest { Key = "k", Priority = Priority.Nudge, Lifetime = TimeSpan.FromSeconds(12), Create = () => new Form() };

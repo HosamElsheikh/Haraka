@@ -6,7 +6,8 @@ built on r/bodyweightfitness's **Recommended Routine**, progressions that follow
 drink-water reminders, prayer times with the athan, morning and evening azkar, a daily Quran reading and the sunnah
 prayers, and a daily routine around calls, screen sharing and games.
 
-Every card Haraka shows (the athan, azkar, water, a stand-up, an app message) goes away by itself after 5 seconds;
+Every card Haraka shows (the athan, azkar, water, a stand-up, an app message) goes away by itself after 5 seconds
+(10 for water);
 the athan keeps playing (stop it from the prayer icon's menu). Each card also carries its own deadline, so it closes
 even if the rest of the app stalls. Nothing piles up in Windows' notification centre.
 

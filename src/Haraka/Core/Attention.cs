@@ -23,8 +23,10 @@ public sealed class CardRequest
     public required Func<Form> Create { get; init; }
     /// <summary>Meant for meetings too (water without sound, "stand up", "stand while you listen").</summary>
     public bool MeetingCard { get; init; }
-    /// <summary>How long the card stays before it goes away by itself, unanswered. Never more than <see cref="Attention.MaxLifetime"/>.</summary>
+    /// <summary>How long the card stays before it goes away by itself, unanswered. Never more than <see cref="Cap"/>.</summary>
     public TimeSpan Lifetime { get; init; } = Attention.MaxLifetime;
+    /// <summary>The longest this card may stay; only a card that needs longer than the rest (water) raises it.</summary>
+    public TimeSpan Cap { get; init; } = Attention.MaxLifetime;
     /// <summary>The card is on screen: hook its answer, count it as shown.</summary>
     public Action<Form>? Shown { get; init; }
 }
@@ -68,11 +70,11 @@ public sealed class Attention
         public bool Expiring { get; set; }
     }
 
-    /// <summary>Every card goes after this, answered or not, whatever it is about (the athan keeps playing after its card goes).</summary>
+    /// <summary>Every card goes after this, answered or not, unless it raises its own <see cref="CardRequest.Cap"/> (the athan keeps playing after its card goes).</summary>
     public static readonly TimeSpan MaxLifetime = TimeSpan.FromSeconds(5);
 
     /// <summary>How long a card stays, unanswered (its own lifetime, capped).</summary>
-    internal static TimeSpan LifetimeOf(CardRequest r) => r.Lifetime < MaxLifetime ? r.Lifetime : MaxLifetime;
+    internal static TimeSpan LifetimeOf(CardRequest r) => r.Lifetime < r.Cap ? r.Lifetime : r.Cap;
 
     /// <summary>The card's own last-resort deadline: its stay plus a little slack for the loop.</summary>
     internal static TimeSpan DeadlineOf(CardRequest r) => LifetimeOf(r) + TimeSpan.FromSeconds(2);
