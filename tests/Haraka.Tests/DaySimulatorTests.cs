@@ -221,6 +221,24 @@ public sealed class DaySimulatorTests
         Assert.True(sim.RunUntil("day", Min(2)));
     }
 
+    [Theory]
+    [InlineData(30, true)]    // "Stand up for a minute" comes first and you press Done: the audio-only card must not follow it
+    [InlineData(46, false)]   // the audio-only card comes first, the break is due a minute later: its card waits
+    public void Only_one_stand_up_card_in_a_camera_off_call(int sitMinutes, bool done)
+    {
+        using var sim = new Sim(Monday.AddHours(9), s =>
+        {
+            s.Breaks.SitMinutes = sitMinutes; s.Water.Enabled = false; s.Routine.Enabled = true; s.Routine.StandOnCalls = true;
+            s.Routine.EyeRest = false; s.Routine.DeskCheck = false;
+        });
+        sim.Probe.Call = new CallInfo(true, false, sim.Clock.Now, false, "Zoom");   // camera off
+        sim.Run(Min(44), () => Assert.Equal(0, sim.A.CardCount));
+        Assert.True(sim.RunUntil(done ? "standup" : "day", Min(2)));
+        if (done) { sim.Engine.Breaks.StoodUp(); sim.A.Close("standup"); }          // what pressing Done does
+        else sim.Run(TimeSpan.FromSeconds(8));                                        // ignored: it goes by itself
+        sim.Run(Min(13), () => Assert.Empty(sim.A.Keys));
+    }
+
     [Fact]
     public void A_break_due_in_a_call_is_a_stand_up_card_then_the_break_comes_after_the_call()
     {

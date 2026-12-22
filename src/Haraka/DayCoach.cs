@@ -192,13 +192,14 @@ public sealed class DayCoach : IFeature
         if (m.Meeting)
         {
             if (_s.Routine.StandOnCalls && !m.CameraOn && m.MeetingStarted != _audioCallFor && now - m.MeetingStarted >= BreakCoach.StandUpAfterInCall
+                && _breaks.LastCallCard < m.MeetingStarted   // the breaks' stand-up card already asked in this call
                 && _attention.May(Priority.Ambient, m, meetingCard: true))
             {
                 var call = m.MeetingStarted;
                 Show(Priority.Ambient, 45, () => new InfoToast(InfoToast.Mint, L.T("Audio-only call: stand up"),
                     L.T("Your camera's off, so nobody sees you: stand or pace while you listen. It's the easiest movement of the day."),
                     "", new[] { L.T("Standing"), L.T("Not now") }, InfoToast.WalkArt),
-                    meetingCard: true, shown: () => _audioCallFor = call,
+                    meetingCard: true, shown: () => { _audioCallFor = call; _breaks.CallCardShown(); },
                     answered: a => { if (a == 0) StoodUp(); });
             }
             return;

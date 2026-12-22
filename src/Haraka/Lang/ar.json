@@ -911,5 +911,13 @@
   "This PC is ready. Now set up the same folder and password on the other one.": "هذا الجهاز جاهز. الآن اضبط المجلد وكلمة المرور نفسيهما على الجهاز الآخر.",
   "The folder isn't there. Is OneDrive signed in on this PC?": "المجلد غير موجود. هل سجّلت الدخول إلى OneDrive على هذا الجهاز؟",
   "Another PC's file has a different password. Type the same one on both.": "ملف الجهاز الآخر له كلمة مرور مختلفة. اكتب الكلمة نفسها على الجهازين.",
-  "Couldn't use the folder. Haraka tries again every minute.": "تعذّر استخدام المجلد. يحاول حركة مجددًا كل دقيقة."
+  "Couldn't use the folder. Haraka tries again every minute.": "تعذّر استخدام المجلد. يحاول حركة مجددًا كل دقيقة.",
+  "This link can't be matched to a folder on this PC. Paste the folder's path from File Explorer instead (right-click the folder, Copy as path).": "تعذّر ربط هذا الرابط بمجلد على هذا الجهاز. الصق مسار المجلد من مستكشف الملفات (زر الفأرة الأيمن على المجلد، ثم نسخ كمسار).",
+  "Type the whole path, like C:\\Users\\me\\OneDrive, or paste the folder's OneDrive link.": "اكتب المسار كاملاً، مثل C:\\Users\\me\\OneDrive، أو الصق رابط المجلد في OneDrive.",
+  "Path or OneDrive link": "مسار أو رابط OneDrive",
+  "Use it": "استخدمه",
+  "Instead of picking it: a path, or the address of a folder in your own OneDrive for work.": "بدلاً من اختياره: مسار، أو عنوان مجلد في OneDrive العمل الخاص بك.",
+  "Or paste the folder's link": "أو الصق رابط المجلد",
+  "Using {0}": "يُستخدم {0}",
+  "Saved on this PC, encrypted for your Windows account. You won't be asked again.": "محفوظة على هذا الجهاز ومشفّرة لحسابك في ويندوز. لن تُسأل عنها مجدداً."
 }

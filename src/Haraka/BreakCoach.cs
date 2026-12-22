@@ -229,6 +229,14 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         },
     };
 
+    public DateTime LastCallCard { get; private set; } = DateTime.MinValue;
+
+    public void CallCardShown()
+    {
+        LastCallCard = Clock.Now;
+        _nextMini = Clock.Now.AddMinutes(15);   // as if this feature's own card had been shown and ignored
+    }
+
     void ShowMiniStandUp(Moment m)
     {
         if (_attention.Showing(StandUpKey) || Clock.Now < _nextMini) return;
@@ -243,11 +251,15 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
                     ? L.T("You're in a meeting, so no exercise window. If you can, stand, roll your shoulders and take a few slow breaths.")
                     : L.T("You're in a meeting with your camera off: stand up and stay standing for the rest of the call."),
                 "", new[] { L.T("Done"), L.T("Later") }, InfoToast.StandUpArt),
-            Shown = card => card.FormClosed += (_, _) =>
+            Shown = card =>
             {
-                int answer = ((InfoToast)card).Answer;
-                if (answer == 0) StoodUp();   // the sit timer starts over; no stand-up card for a full sit interval
-                else _nextMini = Clock.Now.AddMinutes(answer == 1 ? 10 : 15);   // Later: 10 min. Ignored: 15 min.
+                CallCardShown();
+                card.FormClosed += (_, _) =>
+                {
+                    int answer = ((InfoToast)card).Answer;
+                    if (answer == 0) StoodUp();   // the sit timer starts over; no stand-up card for a full sit interval
+                    else _nextMini = Clock.Now.AddMinutes(answer == 1 ? 10 : 15);   // Later: 10 min. Ignored: 15 min.
+                };
             },
         });
     }

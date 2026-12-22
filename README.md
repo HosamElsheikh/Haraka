@@ -94,7 +94,8 @@ export never includes your location, calendar link, athan file, levels or histor
 
 ## More than one PC
 
-Settings → **Sync**: pick the same OneDrive account (or any folder your cloud app syncs) and type the same password on
+Settings → **Sync**: pick the same OneDrive account (or any folder your cloud app syncs), or paste the folder's path or its
+OneDrive for work address (sharing links hold only a code, so those don't work), and save the same password on
 each PC. Once a minute, and when Haraka closes, the PCs' progress becomes one:
 
 - **adds up:** water, breaks, workouts, walks, study minutes, Quran pages, food

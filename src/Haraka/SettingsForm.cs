@@ -223,6 +223,13 @@ public sealed class SettingsForm : Form
         var folder = new Picker();
         foreach (var v in values) folder.Items.Add(Name(v));
         folder.Set(values.IndexOf(s.App.SyncFolder));
+        void Use(string v)
+        {
+            if (!values.Contains(v)) { values.Insert(values.Count - 1, v); folder.Items.Insert(folder.Items.Count - 1, Name(v)); }
+            folder.Set(values.IndexOf(v));
+            s.App.SyncFolder = v;
+            save();
+        }
         folder.SelectedIndexChanged += (_, _) =>
         {
             if (folder.SelectedIndex < 0) return;
@@ -232,31 +239,53 @@ public sealed class SettingsForm : Form
                 using var dialog = new FolderBrowserDialog { Description = L.T("The folder your cloud app syncs"), UseDescriptionForTitle = true };
                 if (dialog.ShowDialog(folder.FindForm()) != DialogResult.OK) { folder.Set(values.IndexOf(s.App.SyncFolder)); return; }
                 v = Path.GetFileName(dialog.SelectedPath) == "Haraka" ? dialog.SelectedPath : Path.Combine(dialog.SelectedPath, "Haraka");
-                if (!values.Contains(v)) { values.Insert(values.Count - 1, v); folder.Items.Insert(folder.Items.Count - 1, Name(v)); }
-                folder.Set(values.IndexOf(v));
             }
-            s.App.SyncFolder = v;
-            save();
+            Use(v);
         };
         p.Row(L.T("Shared folder"), folder, L.T("The same OneDrive account on every PC. Haraka makes its own folder inside."));
 
+        var link = new TextField();
+        link.Box.PlaceholderText = L.T("Path or OneDrive link");
+        var use = new PillButton(L.T("Use it"), Tone.Touch);
+        string linkAbout = L.T("Instead of picking it: a path, or the address of a folder in your own OneDrive for work.");
+        var linkRow = p.Row(L.T("Or paste the folder's link"), PlannerForm.Group(link, use), linkAbout);
+        void UseLink()
+        {
+            if (link.Box.Text.Trim().Length == 0) return;
+            if (FolderLink.Resolve(link.Box.Text, FolderLink.Libraries(), out var problem) is string found)
+            {
+                Use(found);
+                link.Box.Text = "";
+                linkRow.Detail = L.F("Using {0}", found);
+            }
+            else linkRow.Detail = problem;
+            p.PerformLayout();
+        }
+        use.Click += (_, _) => UseLink();
+        link.Box.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { UseLink(); e.SuppressKeyPress = true; } };
+
         var field = new TextField();
         field.Box.UseSystemPasswordChar = true;
-        string Hint() => s.App.SyncSecret.Length > 0 ? L.T("Saved. Type to change it") : "";
+        bool Saved() => s.App.SyncSecret.Length > 0;
+        string Hint() => Saved() ? L.T("Saved. Type to change it") : "";
         field.Box.PlaceholderText = Hint();
-        var password = p.Row(L.T("Sync password"), field);
-        string about = L.F("At least {0} characters, the same on every PC. Your files are encrypted with it.", SyncCoach.MinPassword);
-        password.Detail = about;
+        var keep = new PillButton(L.T("Save"), Tone.Primary);
+        var password = p.Row(L.T("Sync password"), PlannerForm.Group(field, keep));
+        string About() => Saved() ? L.T("Saved on this PC, encrypted for your Windows account. You won't be asked again.")
+            : L.F("At least {0} characters, the same on every PC. Your files are encrypted with it.", SyncCoach.MinPassword);
+        password.Detail = About();
         void Commit()
         {
             if (field.Box.Text.Length == 0) return;
             bool ok = SyncCoach.SetPassword(s, field.Box.Text);
-            password.Detail = ok ? about : L.F("Too short: at least {0} characters.", SyncCoach.MinPassword);
+            password.Detail = ok ? About() : L.F("Too short: at least {0} characters.", SyncCoach.MinPassword);
+            p.PerformLayout();
             if (!ok) return;
             field.Box.Text = "";
             field.Box.PlaceholderText = Hint();
             save();
         }
+        keep.Click += (_, _) => Commit();
         field.Box.Leave += (_, _) => Commit();
         field.Box.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { Commit(); e.SuppressKeyPress = true; } };
 
@@ -329,6 +358,9 @@ public sealed class SettingsForm : Form
     }
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Ui.DarkTitleBar(this, Ui.Sidebar); }
+
+    /// <summary>Closing the window straight after typing saves the text box too (it saves when it loses focus).</summary>
+    protected override void OnFormClosing(FormClosingEventArgs e) { ActiveControl = null; base.OnFormClosing(e); }
 
     /// <summary>Haraka.exe --settings-preview &lt;folder&gt;: a PNG of every settings page and setup step (nothing is saved).</summary>
     internal static void RenderPreview(string dir)

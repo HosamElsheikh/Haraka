@@ -43,6 +43,10 @@ public interface IBreaks
     void Start(BreakKind? kind);
     /// <summary>You stood up (a walk, standing on a call): the sit timer starts over.</summary>
     void StoodUp();
+    /// <summary>When a "stand up" card last showed in a call, whichever feature showed it (the two share one reminder).</summary>
+    DateTime LastCallCard { get; }
+    /// <summary>Another feature just showed a "stand up" card in a call: the breaks' own one waits.</summary>
+    void CallCardShown();
     /// <summary>No break window for a while (lunch, a walk).</summary>
     void Hold(TimeSpan span);
     void ResetSitTimer();

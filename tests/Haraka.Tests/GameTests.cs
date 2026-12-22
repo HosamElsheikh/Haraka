@@ -29,6 +29,8 @@ public sealed class GameTests
         public TimeSpan SinceLastBreak => TimeSpan.FromHours(1);
         public void Start(BreakKind? kind) => Started.Add(kind);
         public void StoodUp() { }
+        public DateTime LastCallCard => DateTime.MinValue;
+        public void CallCardShown() { }
         public void Hold(TimeSpan span) { }
         public void ResetSitTimer() { }
         public bool Resting { get; set; }

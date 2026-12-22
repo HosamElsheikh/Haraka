@@ -94,7 +94,7 @@ public sealed class PlannerForm : Form
     }
 
     /// <summary>Several controls side by side as one row editor.</summary>
-    static Control Group(params Control[] controls)
+    internal static Control Group(params Control[] controls)
     {
         var p = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Ui.Card, Margin = Padding.Empty, Padding = Padding.Empty };
         foreach (var c in controls) { c.Margin = new Padding(4, 0, 4, 0); p.Controls.Add(c); }
