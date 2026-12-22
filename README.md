@@ -82,8 +82,8 @@ To add a language: a `Lang/xx.json`, an `EmbeddedResource` line in the csproj an
 
 Tray menu → **Haraka → Settings…** opens one window with a page per feature: **Features** (a master switch for each:
 exercise breaks, daily routine, water, athan, azkar, Quran and sunnah, after-game breaks), **Workday**, **Breaks** (and
-your equipment), **Water**, **Prayer** (with Quran and sunnah), **Calls and games**, and **App** (sound, language, start
-with Windows). Changes apply at once. A feature switched off shows no cards, and its tray icon goes away when nothing
+your equipment), **Water**, **Prayer** (with Quran and sunnah), **Calls and games**, **App** (sound, language, start
+with Windows) and **Sync**. Changes apply at once. A feature switched off shows no cards, and its tray icon goes away when nothing
 on it is on. The first start opens a short setup instead (your hours, your equipment, what you want, your city);
 **Run the setup again** is on the App page.
 
@@ -91,6 +91,21 @@ on it is on. The first start opens a short setup instead (your hours, your equip
 Faith, Routine, Games, Detect, App, State) and versioned. Older flat files are upgraded on start, with the original kept as
 `settings.json.v2.bak`. Tray menu → **Haraka → Share settings** exports your preferences to a file a friend can import; the
 export never includes your location, calendar link, athan file, levels or history, and importing keeps yours.
+
+## More than one PC
+
+Settings → **Sync**: pick the same OneDrive account (or any folder your cloud app syncs) and type the same password on
+each PC. Once a minute, and when Haraka closes, the PCs' progress becomes one:
+
+- **adds up:** water, breaks, workouts, walks, study minutes, Quran pages, food
+- **the latest change counts:** exercise levels, Quran page, azkar and Duha done, "rest today", "done for today", tasks, the
+  planner's profile and week
+- **stays on each PC:** equipment, office mode, location, sounds, window size, the sit timer, which features are on
+
+Each PC writes only its own file (`Haraka/haraka-<id>.sync`) and reads the others', so they never overwrite each other and
+it works offline. The files are encrypted with your password (AES-256-GCM, PBKDF2 key); the password itself is kept
+readable only by your Windows account. Before the first sync, `settings.json` and `history.json` are copied to
+`*.before-sync.bak`. Forgot the password? Set a new one on every PC.
 
 ## Behaviour
 
@@ -383,6 +398,7 @@ The app is in `src/Haraka`, the tests in `tests/Haraka.Tests`.
   `Azkar.cs` (AzkarCoach), `FaithCoach.cs` (Quran reading, Duha, wind-down), `DayCoach.cs` (workdays, Ramadan, daily
   routine), `GameCoach.cs` (after-game breaks)
 - `SettingsForm.cs` – the settings window and the first-run setup; `WeekForm.cs` – the My week charts
+- `Sync/` – one progress on all your PCs: `Progress.cs` (what is shared), `SyncDoc.cs` (merging and encryption), `SyncCoach.cs` (the rounds)
 - `Updater.cs` – updates, the alive check and rollback; `Signature.cs` – Authenticode checks
 - `TrayApp.cs` – the shell around the Engine: the three tray icons and menus; `Core/Tones.cs` – button colours; `Settings.cs` – settings, upgrade,
   export/import

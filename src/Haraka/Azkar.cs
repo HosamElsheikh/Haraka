@@ -466,6 +466,9 @@ public sealed class AzkarCoach : IFeature, IPausable
         var morning = Window(true, m.Prayers, now, _s.Azkar.EveningMinutes);
         var evening = Window(false, m.Prayers, now, _s.Azkar.EveningMinutes);
         // (Ignored three times today = you don't want it today: no more offers.)
+        // Read on another PC in the meantime.
+        if (_s.State.AzkarMorningDate == Today) _morningDue = false;
+        if (_s.State.AzkarEveningDate == Today) _eveningDue = false;
         if (!_morningDue && _morningIgnored < 3 && _s.State.AzkarMorningDate != Today && now >= morning.From && now < morning.Until)
         { _morningDue = true; _morningAt = now; }
         if (!_eveningDue && _eveningIgnored < 3 && _s.State.AzkarEveningDate != Today && now >= evening.From && now < evening.Until)

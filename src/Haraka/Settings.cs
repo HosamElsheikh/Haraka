@@ -158,6 +158,7 @@ public sealed class EveningSettings
 /// <summary>One thing to do or buy.</summary>
 public sealed class TaskItem
 {
+    public string Id { get; set; } = "";                // the same on every PC (given by the sync)
     public string Text { get; set; } = "";
     public string List { get; set; } = "Shop";          // Shop / Home / Work / Me
     public string Added { get; set; } = "";             // yyyy-MM-dd
@@ -169,6 +170,8 @@ public sealed class AppSettings
     public string SoundTheme { get; set; } = "Chimes";
     public string Language { get; set; } = "";          // "" = Windows' language, "en", "ar"
     public bool FirstRunDone { get; set; }
+    public string SyncFolder { get; set; } = "";        // the cloud folder your PCs share ("" = no sync); never exported
+    public string SyncSecret { get; set; } = "";        // its password, readable only by your Windows account on this PC; never exported
 }
 
 /// <summary>What the app records as it goes (not preferences, never exported).</summary>
@@ -195,6 +198,7 @@ public sealed class AppState
     public string QuranDate { get; set; } = "";         // day today's reading was done
     public string DuhaDate { get; set; } = "";
     public string WindDownDate { get; set; } = "";
+    public string SyncStamp { get; set; } = "";         // the last sync these settings hold (see SyncCoach)
     public string SetupVersion { get; set; } = "";      // the first-run setup was finished (or skipped) in this version
 }
 
@@ -324,7 +328,7 @@ public sealed class Settings : IBreakSettings, IWaterSettings, IPrayerSettings, 
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, Indented));
+            Files.Write(FilePath, JsonSerializer.Serialize(this, Indented));
         }
         catch { /* settings are best-effort */ }
     }

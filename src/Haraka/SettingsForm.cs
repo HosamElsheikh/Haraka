@@ -105,7 +105,7 @@ public sealed class SettingsForm : Form
 
     /// <param name="changed">Something changed (the tray app refreshes sounds, icons and the status line).</param>
     /// <param name="restart">Restarts Haraka (a new language).</param>
-    public SettingsForm(Settings s, Action changed, Action restart)
+    public SettingsForm(Settings s, Action changed, Action restart, SyncCoach? sync = null)
     {
         Ui.AllowDarkApp();
         Action save = () => { s.Save(); changed(); };
@@ -206,8 +206,81 @@ public sealed class SettingsForm : Form
             setup.Click += (_, _) => SetupWizard.Run(s, changed);
             p.Row(L.T("Setup"), setup, L.T("Go through the first-start questions again."));
         });
+        Add(L.T("Sync"), NavList.Glyph("\uE895"), L.T("One progress on all your PCs: water, breaks, levels, Quran, food and lists."), p => SyncRows(p, s, save, sync));
         ShowPage(0);
     }
+
+    /// <summary>The folder your PCs share, its password, and how the sync is doing.</summary>
+    static void SyncRows(SettingsPage p, Settings s, Action save, SyncCoach? sync)
+    {
+        const string choose = "?";
+        var drives = SyncCoach.OneDrives().Select(d => (d.Name, Path: Path.Combine(d.Path, "Haraka"))).ToList();
+        string Name(string v) => v == "" ? L.T("Off") : v == choose ? L.T("Choose a folder…") : drives.FirstOrDefault(d => d.Path == v).Name ?? v;
+        var values = new[] { "" }.Concat(drives.Select(d => d.Path)).ToList();
+        if (s.App.SyncFolder.Length > 0 && !values.Contains(s.App.SyncFolder)) values.Add(s.App.SyncFolder);
+        values.Add(choose);
+
+        var folder = new Picker();
+        foreach (var v in values) folder.Items.Add(Name(v));
+        folder.Set(values.IndexOf(s.App.SyncFolder));
+        folder.SelectedIndexChanged += (_, _) =>
+        {
+            if (folder.SelectedIndex < 0) return;
+            string v = values[folder.SelectedIndex];
+            if (v == choose)
+            {
+                using var dialog = new FolderBrowserDialog { Description = L.T("The folder your cloud app syncs"), UseDescriptionForTitle = true };
+                if (dialog.ShowDialog(folder.FindForm()) != DialogResult.OK) { folder.Set(values.IndexOf(s.App.SyncFolder)); return; }
+                v = Path.GetFileName(dialog.SelectedPath) == "Haraka" ? dialog.SelectedPath : Path.Combine(dialog.SelectedPath, "Haraka");
+                if (!values.Contains(v)) { values.Insert(values.Count - 1, v); folder.Items.Insert(folder.Items.Count - 1, Name(v)); }
+                folder.Set(values.IndexOf(v));
+            }
+            s.App.SyncFolder = v;
+            save();
+        };
+        p.Row(L.T("Shared folder"), folder, L.T("The same OneDrive account on every PC. Haraka makes its own folder inside."));
+
+        var field = new TextField();
+        field.Box.UseSystemPasswordChar = true;
+        string Hint() => s.App.SyncSecret.Length > 0 ? L.T("Saved. Type to change it") : "";
+        field.Box.PlaceholderText = Hint();
+        var password = p.Row(L.T("Sync password"), field);
+        string about = L.F("At least {0} characters, the same on every PC. Your files are encrypted with it.", SyncCoach.MinPassword);
+        password.Detail = about;
+        void Commit()
+        {
+            if (field.Box.Text.Length == 0) return;
+            bool ok = SyncCoach.SetPassword(s, field.Box.Text);
+            password.Detail = ok ? about : L.F("Too short: at least {0} characters.", SyncCoach.MinPassword);
+            if (!ok) return;
+            field.Box.Text = "";
+            field.Box.PlaceholderText = Hint();
+            save();
+        }
+        field.Box.Leave += (_, _) => Commit();
+        field.Box.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { Commit(); e.SuppressKeyPress = true; } };
+
+        var now = new PillButton(L.T("Sync now"), Tone.Touch);
+        now.Click += (_, _) => { Commit(); sync?.Soon(); };
+        var row = p.Row(L.T("Status"), now, SyncLine(sync));
+        var timer = new System.Windows.Forms.Timer { Interval = 1000 };
+        timer.Tick += (_, _) => { if (SyncLine(sync) is var line && line != row.Detail) { row.Detail = line; p.PerformLayout(); } };
+        timer.Start();
+        p.Disposed += (_, _) => timer.Dispose();
+        p.Note(L.T("Forgot the password? Set a new one on every PC: each keeps its own progress. Equipment, location, sounds and window size stay separate."));
+    }
+
+    static string SyncLine(SyncCoach? sync) => sync?.Status switch
+    {
+        SyncStatus.NeedsPassword => L.T("Type the password to start."),
+        SyncStatus.Working => L.T("Syncing…"),
+        SyncStatus.Ok when sync.Others.Count > 0 => L.F("Synced at {0} with {1}", sync.LastSync?.ToString("t") ?? "", string.Join(", ", sync.Others)),
+        SyncStatus.Ok => L.T("This PC is ready. Now set up the same folder and password on the other one."),
+        SyncStatus.NoFolder => L.T("The folder isn't there. Is OneDrive signed in on this PC?"),
+        SyncStatus.WrongPassword => L.T("Another PC's file has a different password. Type the same one on both."),
+        SyncStatus.Failed => L.T("Couldn't use the folder. Haraka tries again every minute."),
+        _ => L.T("Off"),
+    };
 
     /// <summary>
     /// "Rest today": sick, sore, or back from a match. No exercise breaks or workouts until tomorrow, only short

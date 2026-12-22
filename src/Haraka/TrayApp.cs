@@ -105,6 +105,7 @@ public sealed class TrayApp : ApplicationContext
         _tick.Start();
         Microsoft.Win32.SystemEvents.SessionEnding += (_, e) =>
         {
+            _engine.Sync.Close();
             _engine.Breaks.SaveTimer();   // the sit timer carries on after the restart
             Crash.Note(e.Reason == Microsoft.Win32.SessionEndReasons.Logoff ? "Windows is signing out" : "Windows is shutting down or restarting");
         };
@@ -167,7 +168,7 @@ public sealed class TrayApp : ApplicationContext
     void OpenSettings()
     {
         if (_settingsForm is { IsDisposed: false }) { _settingsForm.Activate(); return; }
-        _settingsForm = new SettingsForm(_s, OnSettingsChanged, restart: Restart);
+        _settingsForm = new SettingsForm(_s, OnSettingsChanged, restart: Restart, _engine.Sync);
         _settingsForm.Show();
     }
 

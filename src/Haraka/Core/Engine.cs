@@ -19,6 +19,7 @@ public sealed class Engine
     public DayCoach Day { get; }
     public GameCoach Games { get; }
     public EveningCoach Evening { get; }
+    public SyncCoach Sync { get; }
 
     readonly ISystemProbe _probe;
     readonly IFeature[] _tickOrder;   // the order doesn't decide what shows (the arbiter does): it's who reacts first
@@ -49,6 +50,7 @@ public sealed class Engine
         Games = new GameCoach(s, Attention, Breaks, Breaks, Azkar);
         Evening = new EveningCoach(s, Attention, day => s.Location.Place.Length == 0 ? null
             : PrayerTimes.Compute(day, s.Location.Lat, s.Location.Lon, TimeZoneInfo.Local.GetUtcOffset(day), Prayer.Method));
+        Sync = new SyncCoach(s);
         _tickOrder = new IFeature[] { Water, Prayer, Azkar, Faith, Day, Games, Evening, Breaks };
 
         // What a finished break means for the others.
@@ -63,6 +65,7 @@ public sealed class Engine
         Games.Changed += OnChanged;
         Faith.Changed += OnChanged;
         Evening.Changed += OnChanged;
+        Sync.Merged += Evening.Replan;   // (raises Changed too)
     }
 
     void OnChanged() => Changed?.Invoke();
@@ -75,6 +78,7 @@ public sealed class Engine
         Last = m;
         Calendar.Tick();
         foreach (var f in _tickOrder) f.Tick(m);
+        Sync.Tick(busy: Breaks.IsOpen || Attention.ExclusiveOpen);
         Attention.Tick(m);
         return m;
     }
@@ -127,5 +131,6 @@ public sealed class Engine
         Attention.CloseAll();
         Breaks.SaveTimer();
         History.Save(force: true);
+        Sync.Close();
     }
 }

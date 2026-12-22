@@ -65,6 +65,17 @@ public static class History
         }
     }
 
+    /// <summary>Every day on record (the sync).</summary>
+    internal static IReadOnlyList<DayRecord> All => Days;
+
+    /// <summary>The record of a day, made if needed, without starting levels (the sync brings them).</summary>
+    internal static DayRecord Record(string date)
+    {
+        var d = Days.FirstOrDefault(x => x.Date == date);
+        if (d is null) Days.Add(d = new DayRecord { Date = date });
+        return d;
+    }
+
     /// <summary>Today's record (created on first use each day, with your progression levels at that moment).</summary>
     public static DayRecord Today(ITrainingSettings s)
     {
@@ -103,7 +114,7 @@ public static class History
         try
         {
             Directory.CreateDirectory(Settings.Folder);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(_days, new JsonSerializerOptions { WriteIndented = true }));
+            Files.Write(FilePath, JsonSerializer.Serialize(_days, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { /* history is best-effort */ }
     }
