@@ -19,10 +19,11 @@ public sealed record Moment(
     PrayerDay? Prayers,         // today's prayer times (null until your location is known)
     WeatherNow? Weather,
     bool BreakOpen,             // the exercise window is on screen
-    bool BreakSoon,             // an exercise break is due within a minute (or the end-of-day workout is due)
+    bool BreakSoon,             // an exercise break is about to open (or the end-of-day workout is), and nothing holds it back
     bool InGame = false,        // a game is running: nothing may pop up
     bool Presenting = false,    // full screen, presentation mode or sharing your screen: nothing may pop up
-    string CallApp = "")        // the app you're in a call with ("Zoom", "Microsoft Teams"...)
+    string CallApp = "",        // the app you're in a call with ("Zoom", "Microsoft Teams"...)
+    bool Starting = false)      // Haraka (usually Windows too) only just started: you're not looking yet
 {
     public string Today => Now.ToString("yyyy-MM-dd");
     public int Minutes => Now.Hour * 60 + Now.Minute;

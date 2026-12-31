@@ -27,6 +27,13 @@ public sealed class Engine
     /// <summary>The picture of "now" from the last tick.</summary>
     public Moment? Last { get; private set; }
 
+    /// <summary>
+    /// Haraka starts with Windows: a card in the first seconds would come and go while the desktop is still loading,
+    /// and then be asked again half an hour later, right when the first exercise break is due.
+    /// </summary>
+    internal static readonly TimeSpan SettleTime = TimeSpan.FromMinutes(2);
+    readonly DateTime _startedUtc = Clock.UtcNow;
+
     /// <summary>"Pause for 1 hour" (UTC), or null.</summary>
     public DateTime? PausedUntil { get; private set; }
 
@@ -99,13 +106,14 @@ public sealed class Engine
         // Cards wait for a break that's about to start (e.g. the 4 PM workout): they come after it.
         bool breakSoon = !paused && workday && !closed && !inGame && !presenting && Breaks.DueSoon(now, ramadan || fasting);
         return new Moment(now, _probe.Idle, workday, closed, paused, call.InCall, call.CameraOn, call.Started, call.JustEnded,
-            ramadan, fasting, prayers, Water.Weather, Breaks.IsOpen, breakSoon, inGame, presenting, call.App);
+            ramadan, fasting, prayers, Water.Weather, Breaks.OnScreen, breakSoon, inGame, presenting, call.App,
+            Starting: Clock.UtcNow >= _startedUtc && Clock.UtcNow - _startedUtc < SettleTime);
     }
 
     /// <summary>The picture of "now" without running anything (the status line before the first tick).</summary>
     public Moment Peek() => Last ?? new Moment(Clock.Now, TimeSpan.Zero, WorkWeek.IsWorkday(Settings, Clock.Now),
         Settings.State.DayClosedDate == Clock.Today, PausedUntil != null, false, false, DateTime.MinValue, false, false, false,
-        Prayer.TodayTimes(), null, Breaks.IsOpen, false);
+        Prayer.TodayTimes(), null, Breaks.OnScreen, false);
 
     /// <summary>A downloaded update installs only when a restart interrupts nothing: no break, azkar, call, game, athan or card.</summary>
     public bool QuietForUpdate => Last is Moment m && !m.BreakOpen && !m.Meeting && !m.Hidden && !AthanPlayer.IsPlaying

@@ -546,12 +546,14 @@ public sealed class AzkarCoach : IFeature, IPausable
     {
         if (_reader is null) return false;
         _reader.Hide();
+        _attention.SetAside(_reader, true);
         return true;
     }
 
     public void Resume()
     {
         if (_reader is null) return;
+        _attention.SetAside(_reader, false);
         Sounds.PlayAzkarChime();
         _reader.Show();
     }

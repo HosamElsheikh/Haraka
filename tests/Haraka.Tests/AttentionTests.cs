@@ -122,14 +122,14 @@ public sealed class AttentionTests
     }
 
     [Fact]
-    public void The_water_card_stays_ten_seconds()
+    public void The_water_card_stays_twenty_seconds()
     {
         var clock = new FakeClock(Noon);
         using var _ = Clock.Use(clock);
         var a = new Attention { Headless = true };
         new WaterCoach(new Settings { Water = { Sound = false } }, a) { FetchWeather = false }.ShowNow();
 
-        Run(a, clock, TimeSpan.FromSeconds(9));
+        Run(a, clock, TimeSpan.FromSeconds(19));
         Assert.True(a.Showing("water"));
         Run(a, clock, TimeSpan.FromSeconds(3));
         Assert.False(a.Showing("water"));

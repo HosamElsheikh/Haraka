@@ -4,7 +4,7 @@ namespace Haraka.Tests;
 /// Whole days, second by second: the real engine (every feature plus the arbiter) on a fake clock and fake Windows
 /// signals (calls, games, presenting). Cards never reach the screen and nothing goes online.
 /// </summary>
-public sealed class DaySimulatorTests
+public sealed partial class DaySimulatorTests
 {
     static readonly DateTime Monday = new(2030, 3, 4);   // not in Ramadan (that year it runs through January)
 

@@ -51,7 +51,9 @@ public interface IExpiring
 /// <list type="bullet">
 /// <item>During a game or while presenting / sharing your screen, nothing at all (the athan plays short and quiet).</item>
 /// <item>Urgent cards always show otherwise (prayer times don't move).</item>
-/// <item>Nothing else while the exercise window or the azkar reader is open, or while reminders are paused.</item>
+/// <item>Nothing else while the exercise window or the azkar reader is on screen, or while reminders are paused. One that
+/// a call hid doesn't count: the call may last hours, and water must not wait for an exercise you can't do yet.</item>
+/// <item>In the first moments after Haraka starts, no Important or Ambient card: you're still signing in and would miss it.</item>
 /// <item>In a call only cards meant for calls.</item>
 /// <item>In the minute before an exercise break, no Important or Ambient card (they come after the break).</item>
 /// <item>Ambient cards only when the corner is empty.</item>
@@ -83,12 +85,22 @@ public sealed class Attention
     readonly List<CardRequest> _wishes = new();
     readonly List<(string Title, string Body, DateTime At)> _notices = new();
     Form? _exclusive;
+    bool _exclusiveAside;   // a call or a game hid it; it comes back afterwards
 
     /// <summary>Tests and the day simulator: cards get a window but never appear on screen.</summary>
     public bool Headless { get; init; }
 
-    /// <summary>The exercise window or the azkar reader is open.</summary>
+    /// <summary>The exercise window or the azkar reader is open (on screen, or hidden until a call or a game ends).</summary>
     public bool ExclusiveOpen => _exclusive is { IsDisposed: false };
+
+    /// <summary>It is open and really on screen.</summary>
+    bool ExclusiveOnScreen => ExclusiveOpen && !_exclusiveAside;
+
+    /// <summary>The exercise window or the azkar reader steps aside for a call or a game (true), or is back (false).</summary>
+    public void SetAside(Form window, bool aside)
+    {
+        if (ReferenceEquals(_exclusive, window)) _exclusiveAside = aside;
+    }
 
     /// <summary>True while cards are being closed because a break is starting (so a card can ask to come back later).</summary>
     public bool ClosingForBreak { get; private set; }
@@ -106,9 +118,9 @@ public sealed class Attention
     {
         if (m.Hidden) return false;
         if (p == Priority.Urgent) return true;
-        if (ExclusiveOpen || m.BreakOpen || m.Paused) return false;
+        if (ExclusiveOnScreen || m.BreakOpen || m.Paused) return false;
         if (m.Meeting && !meetingCard) return false;
-        if (m.BreakSoon && p is Priority.Important or Priority.Ambient) return false;
+        if ((m.BreakSoon || m.Starting) && p is Priority.Important or Priority.Ambient) return false;
         if (p == Priority.Ambient && CardCount > 0) return false;
         return true;
     }
@@ -205,6 +217,7 @@ public sealed class Attention
     public void Exclusive(Form window)
     {
         _exclusive = window;
+        _exclusiveAside = false;
         window.FormClosed += (_, _) => { if (ReferenceEquals(_exclusive, window)) _exclusive = null; };
     }
 

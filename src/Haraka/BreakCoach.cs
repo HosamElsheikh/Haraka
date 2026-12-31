@@ -21,6 +21,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     bool _away, _warned, _wasResting;
     int _snoozes;
     BreakForm? _break;
+    bool _aside;   // the window is hidden for a call or a game
     const string StandUpKey = "standup";    // "stand up for a minute": shown instead of the exercise window during a call
     const string SoonKey = "break-soon";    // "break in 1 minute": a corner card with a countdown
     /// <summary>The stand-up cards in a call (this one and the audio-only one) only come once you've been in it this long.</summary>
@@ -68,15 +69,28 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         _s.State.SitLeftSeconds = -1;   // used once
     }
 
+    /// <summary>A break is going on (its window may be hidden until a call or a game ends).</summary>
     public bool IsOpen => _break != null;
+    /// <summary>The exercise window is on screen.</summary>
+    public bool OnScreen => _break != null && !_aside;
     public TimeSpan Remaining => _remaining;
     public TimeSpan SinceLastBreak => Clock.Now - _lastBreakEnd;
     public int BreaksToday { get { RollStatsDay(); return _s.State.BreaksToday; } }
 
     static string TodayString => Clock.Now.ToString("yyyy-MM-dd");
 
-    /// <summary>A break is due within a minute, or the end-of-day workout is due (other cards wait until after it).</summary>
-    public bool DueSoon(DateTime now, bool ramadan) => _s.Breaks.Enabled && !Resting && (FinisherDue(now, ramadan) || _remaining <= TimeSpan.FromMinutes(1));
+    /// <summary>
+    /// A break is about to open: due within a minute, or the end-of-day workout is due (other cards wait until after it).
+    /// Not while something holds it back for longer (lunch, a prayer coming up): the other cards don't wait for that.
+    /// </summary>
+    public bool DueSoon(DateTime now, bool ramadan) => _s.Breaks.Enabled && !Resting && !HeldBeyond(now, TimeSpan.FromMinutes(1))
+        && (FinisherDue(now, ramadan) || _remaining <= TimeSpan.FromMinutes(1));
+
+    /// <summary>No break before a prayer that is this close: you'll be up for it anyway.</summary>
+    static readonly TimeSpan PrayerHold = TimeSpan.FromMinutes(10);
+
+    /// <summary>Lunch, a walk or a prayer coming up keeps the break window closed for longer than `span` from now.</summary>
+    bool HeldBeyond(DateTime now, TimeSpan span) => _holdUntil - now > span || (_prayerWithin(PrayerHold) && !_prayerWithin(span));
 
     public void ResetSitTimer()
     {
@@ -91,12 +105,17 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     {
         if (_break is null) return false;
         _break.Pause();
+        _aside = true;
+        _attention.SetAside(_break, true);
         return true;
     }
 
     public void Resume()
     {
         if (_break is null) return;
+        _attention.ClearForBreak();   // a card that came up meanwhile steps aside, as when a break starts
+        _aside = false;
+        _attention.SetAside(_break, false);
         Sounds.Play(SoundCue.BreakStart);
         _break.Continue();
     }
@@ -182,7 +201,8 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
     {
         if (_attention.ExclusiveOpen) return;          // reading the azkar: the break waits until you close the reader
         if (Clock.Now < _holdUntil) return;          // at lunch / on the after-lunch walk
-        if (_prayerWithin(TimeSpan.FromMinutes(10))) return;   // you'll be up for the prayer anyway
+        if (_prayerWithin(PrayerHold)) return;   // you'll be up for the prayer anyway
+        if (_attention.Showing(PrayerCoach.CardKey)) return;   // the athan card is up: not on top of it
         if (m.Meeting) ShowMiniStandUp(m);
         else if (Resting) ShowRestWalk();
         else if (!m.MeetingJustEnded) Start(kind);
@@ -271,6 +291,7 @@ public sealed class BreakCoach : IFeature, IBreaks, IPausable
         var k = kind ?? KindForNow();
         Sounds.Play(SoundCue.BreakStart);
         _break = new BreakForm(_s, canSnooze: _snoozes < _s.Breaks.MaxSnoozes, k);
+        _aside = false;
         _attention.Exclusive(_break);
         _break.FormClosed += (_, _) =>
         {

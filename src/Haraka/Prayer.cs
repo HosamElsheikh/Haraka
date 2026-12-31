@@ -287,7 +287,8 @@ public sealed class PrayerCoach : IFeature
     public event Action? Changed;
 
     readonly Attention _attention;
-    const string CardKey = "prayer", HeadsUpKey = "prayer-soon";
+    internal const string CardKey = "prayer";
+    const string HeadsUpKey = "prayer-soon";
 
     public PrayerCoach(IPrayerSettings s, Attention attention)
     {

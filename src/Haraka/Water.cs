@@ -198,8 +198,8 @@ public sealed class WaterCoach : IFeature
         Changed?.Invoke();
     }
 
-    /// <summary>The card stays 10 seconds, longer than the others, then fades (asked again 20 minutes later, without adding the missed amount).</summary>
-    internal static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(10);
+    /// <summary>The card stays 20 seconds, longer than the others, then fades (asked again 20 minutes later, without adding the missed amount).</summary>
+    internal static readonly TimeSpan CardLifetime = TimeSpan.FromSeconds(20);
 
     public void ShowNow() => Show("", PerReminder, special: false, now: true);
 

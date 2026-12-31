@@ -130,7 +130,9 @@ readable only by your Windows account. Before the first sync, `settings.json` an
 - A short time away, locked or asleep still counts as sitting. Away for 30+ minutes (no keyboard/mouse, or the PC
   asleep) counts as a break: the sit timer starts over when you're back.
 - A call hides the azkar reader and a break you're in the middle of; they come back where you left off right
-  after you hang up.
+  after you hang up. Water cards still come during that call.
+- Water, azkar and Quran reminders don't wait for an exercise: they come at their own times, just never over the
+  exercise window. Azkar and Quran leave you the first 2 minutes after Haraka starts to sign in.
 - Snooze 5 min (twice in a row max), Skip, or "Pause for 1 hour" for meetings.
 - **Calls** (any app, or Teams only): no exercise window while you're in one (see [Meetings](#meetings)).
 - **Presenting or sharing your screen**: nothing pops up at all (see [Meetings](#meetings)).
